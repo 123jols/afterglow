@@ -1,6 +1,6 @@
 // The local Afterglow server: the app, your media folder, and folders you choose to watch. Only this computer can reach it.
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), { pipeline } = require('node:stream/promises'), { randomUUID } = require('node:crypto'), { spawn } = require('node:child_process');
-const catalog = require('./js/catalog.js'), match = require('./js/match.js'), tags = require('./js/tags.js');
+const catalog = require('./js/catalog.js'), match = require('./js/match.js'), tags = require('./js/tags.js'), publish = require('./js/publish.js');
 const fsp = fs.promises;
 
 const port = Number(process.env.AFTERGLOW_PORT || 3000), url = 'http://127.0.0.1:' + port;
@@ -95,6 +95,8 @@ const amount = (low, high) => v => v === null ? null : Number.isFinite(+v) ? Mat
 const CHECKS = {
   title: line(300), artist: line(300), album: line(300), year: amount(0, 9999), trackNo: amount(0, 9999), duration: amount(0, 1e6), hidden: Boolean, aligned: Boolean,
   sound: v => v === 'video' ? 'video' : 'audio', videoOffset: v => amount(-3600, 3600)(v) ?? 0, scene: amount(0, 99), lyrics: v => v === null ? null : String(v).slice(0, 20000),
+  show: v => v === true, rights: v => v === true, instrumental: v => v === true, tint: v => /^#[0-9a-f]{6}$/i.test(v) ? v : null, effect: v => publish.EFFECTS.includes(v) ? v : null,
+  published: v => v && /^[a-z0-9-]{1,64}$/.test(v.id) ? { id: v.id, ...Object.fromEntries(['audio', 'video', 'canvas', 'art'].filter(k => typeof v[k] === 'string').map(k => [k, v[k].slice(0, 200)])) } : null,
   colors: v => Array.isArray(v) && v.length === 3 && v.every(c => /^#[0-9a-f]{6}$/i.test(c)) ? v : null,
   lines: v => Array.isArray(v) ? v.slice(0, 5000).filter(l => l && Number.isFinite(l.time)).map(l => ({ time: l.time, text: String(l.text ?? '').slice(0, 500), ...(Number.isFinite(l.end) && { end: l.end }),
     ...(Array.isArray(l.words) && l.words.length && { words: l.words.slice(0, 200).filter(w => w && Number.isFinite(w.time)).map(w => ({ time: w.time, text: String(w.text ?? '').slice(0, 200) })) }) })) : null
@@ -120,6 +122,7 @@ async function saveTrack(body) {
   }
   const track = { title: 'Untitled', artist: 'Unknown artist', album: null, year: null, trackNo: null, duration: null, hidden: false, lines: null, colors: null, sound: 'audio', videoOffset: 0, ...old, ...facts(body), id: old?.id || randomUUID(), added: old?.added || Date.now(), parts: { ...old?.parts } };
   track.title ||= 'Untitled'; track.artist ||= 'Unknown artist';
+  if (body.rights !== true && plans.some(([k]) => k !== 'profile')) track.rights = false; // new files need a new confirmation
   const moved = [], released = [];
   try {
     for (const [kind, plan] of plans) {
@@ -254,7 +257,7 @@ async function take({ report, ready, seen }) {
     const track = c.isNew ? { ...facts, id: randomUUID(), added: Date.now() + made.size, hidden: false, colors: null, videoOffset: 0, parts: {} } : next.get(views.get(c.track));
     for (const k of PARTS) if (c.isNew) delete track[k];
     Object.assign(track, c.fill); if (c.lines) track.lines = c.lines;
-    for (const k in c.put) { track.parts[k] = partOf(c.put[k]); if (k === 'art') track.colors = null; if (k === 'audio' || k === 'video') { track.aligned = false; track.videoOffset = 0; } }
+    for (const k in c.put) { track.parts[k] = partOf(c.put[k]); track.rights = false; if (k === 'art') track.colors = null; if (k === 'audio' || k === 'video') { track.aligned = false; track.videoOffset = 0; } }
     made.set(c.track, track); if (c.cover) covers.push([track, c.cover]);
   }
   for (const c of changes) if (c.from.profile) { const friend = made.get(c.from.profile) || next.get(views.get(c.from.profile)); if (friend?.parts.profile) made.get(c.track).parts.profile = { ...friend.parts.profile }; }
@@ -269,6 +272,77 @@ async function take({ report, ready, seen }) {
   await store();
   const count = state => results.filter(r => r.state === state).length;
   return { scanned: report.scanned, matched: report.matched + results.filter(r => r.track).length, added: changes.filter(c => c.isNew).length, updated: changes.filter(c => !c.isNew).length, duplicates: count('duplicate'), errors: report.errors.length, problems: report.errors.slice(0, 50) };
+}
+
+// ---------- Publishing to Joelito OS ----------
+// Writes only assets/data/music.js and the files it names in assets/os/music/ of the portfolio folder the owner chose. Never runs git.
+const inTree = (root, ...parts) => { const place = real(path.join(root, ...parts)); return place && inside(root, place) ? place : null; };
+const isFile = file => !!file && !!fs.statSync(file, { throwIfNoEntry: false })?.isFile();
+function portfolioAt(given) {
+  given = String(given ?? '').trim();
+  if (!given || /\0/.test(given) || !path.isAbsolute(given) || /^[\\/]{2}/.test(given) || (process.platform === 'win32' && !/^[a-z]:[\\/]/i.test(given))) throw new Problem(400, 'Write the whole address of the portfolio folder.');
+  const root = real(path.resolve(given));
+  if (!root || !fs.statSync(root).isDirectory()) throw new Problem(400, `There is no folder at ${given}.`);
+  const manifest = inTree(root, 'assets', 'data', 'music.js'), player = inTree(root, 'assets', 'os', 'music.js');
+  if (inside(media, root) || inside(root, media) || !isFile(manifest) || !isFile(player)) throw new Problem(400, 'That is not the portfolio. It needs assets/data/music.js and assets/os/music.js.');
+  const dir = path.join(path.dirname(player), 'music'), there = fs.lstatSync(dir, { throwIfNoEntry: false });
+  if (there && (!there.isDirectory() || !inTree(root, 'assets', 'os', 'music'))) throw new Problem(400, 'The folder assets/os/music cannot be used.');
+  return { root, manifest, dir };
+}
+function readPortfolio(at) {
+  const text = fs.readFileSync(at.manifest, 'utf8');
+  let data; try { data = publish.check(publish.parse(text)); } catch (error) { throw new Problem(422, error.message); }
+  const files = fs.existsSync(at.dir) ? fs.readdirSync(at.dir, { withFileTypes: true }).filter(e => e.isFile()).map(e => ({ name: e.name, size: fs.statSync(path.join(at.dir, e.name)).size })) : [];
+  return { folder: at.root, text, manifest: data, files };
+}
+function showPortfolio() {
+  if (!library.portfolio) return { folder: null };
+  try { return readPortfolio(portfolioAt(library.portfolio)); } catch (error) { if (!error.status) throw error; return { folder: library.portfolio, problem: error.message }; }
+}
+async function choosePortfolio(given) {
+  const found = readPortfolio(portfolioAt(given)), before = library.portfolio; library.portfolio = found.folder;
+  try { await store(); } catch (error) { library.portfolio = before; throw error; }
+  return found;
+}
+async function flush(file) { const handle = await fsp.open(file, 'r+'); try { await handle.sync(); } finally { await handle.close(); } }
+async function publishNow(body) {
+  if (!library.portfolio) throw new Problem(400, 'Choose the portfolio folder first.');
+  const at = portfolioAt(library.portfolio), now = readPortfolio(at), given = Array.isArray(body?.files) ? body.files : [];
+  if (body?.base !== now.text) throw new Problem(409, 'The public collection was changed in the meantime. Open it again before you publish.');
+  let text; try { text = publish.write(body.manifest); } catch (error) { throw new Problem(400, error.message); }
+  const listed = new Set(publish.filesOf(now.manifest)), wanted = new Set(publish.filesOf(body.manifest)), there = new Map(now.files.map(f => [f.name.toLowerCase(), f.name])), jobs = [];
+  for (const f of given) {
+    const name = f?.name;
+    if (typeof name !== 'string' || !publish.FILE.test(name) || !wanted.has(name) || jobs.some(j => j.name === name)) throw new Problem(400, 'A file has a name that cannot be used.');
+    if (there.has(name) && !listed.has(name) || fs.lstatSync(path.join(at.dir, name), { throwIfNoEntry: false })?.isSymbolicLink()) throw new Problem(409, `There is already a file called ${name} that is not part of the collection. It was left as it is.`);
+    const owner = f.track && library.tracks.find(t => t.id === f.track), from = f.upload ? uploads.get(f.upload)?.path : reach(owner?.parts[f.kind])?.file;
+    if (owner && !owner.rights) throw new Problem(403, `You have not confirmed that you may share “${owner.title}”.`);
+    if (!from) throw new Problem(400, `The file for ${name} is missing. Review again.`);
+    if (match.familyOf(name) !== match.familyOf(f.upload ? uploads.get(f.upload).name : from)) throw new Problem(400, `${name} is another kind of file.`);
+    jobs.push({ name, from, upload: f.upload, target: path.join(at.dir, name), temp: path.join(at.dir, `.${name}.new`), old: path.join(at.dir, `.${name}.old`) });
+  }
+  for (const name of wanted) if (!jobs.some(j => j.name === name) && !there.has(name.toLowerCase())) throw new Problem(400, `${name} is listed but not in the portfolio.`);
+
+  // Keep what is replaced or taken out, then put everything beside its place, and only then swap.
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 4), kept = path.join(media, '.published', stamp), gone = [...listed].filter(n => !wanted.has(n) && there.has(n)), draft = at.manifest + '.new', swapped = [];
+  await fsp.mkdir(kept, { recursive: true }); await fsp.writeFile(path.join(kept, 'music.js'), now.text);
+  for (const name of [...gone, ...jobs.map(j => j.name).filter(n => there.has(n))]) if (!fs.lstatSync(path.join(at.dir, name)).isSymbolicLink()) await fsp.copyFile(path.join(at.dir, name), path.join(kept, name));
+  await fsp.mkdir(at.dir, { recursive: true });
+  try {
+    for (const j of jobs) { await fsp.copyFile(j.from, j.temp); await flush(j.temp); }
+    await fsp.writeFile(draft, text); await flush(draft);
+    if (!publish.same(publish.check(publish.parse(await fsp.readFile(draft, 'utf8'))), body.manifest)) throw new Error('The new collection reads differently.');
+    if (await fsp.readFile(at.manifest, 'utf8') !== now.text) throw new Problem(409, 'The public collection was changed in the meantime. Open it again before you publish.');
+    for (const j of jobs) { const had = fs.existsSync(j.target); if (had) await retry(() => fsp.rename(j.target, j.old)); swapped.push([j, had]); await retry(() => fsp.rename(j.temp, j.target)); }
+    await retry(() => fsp.rename(draft, at.manifest));
+  } catch (error) {
+    for (const [j, had] of swapped.reverse()) { await fsp.rm(j.target, { force: true }).catch(() => {}); if (had) await retry(() => fsp.rename(j.old, j.target)).catch(() => {}); }
+    for (const file of [draft, ...jobs.map(j => j.temp)]) await fsp.rm(file, { force: true }).catch(() => {});
+    throw error;
+  }
+  for (const [j, had] of swapped) { if (had) await fsp.rm(j.old, { force: true }).catch(() => {}); if (j.upload) await drop(j.upload); }
+  for (const name of gone) await retry(() => fsp.unlink(path.join(at.dir, name))).catch(error => console.error(error.message));
+  return { ...readPortfolio(at), written: [publish.MANIFEST, ...jobs.map(j => publish.MUSIC + j.name)], removed: gone.map(n => publish.MUSIC + n), backup: kept };
 }
 
 // ---------- HTTP ----------
@@ -322,7 +396,15 @@ async function answer(req, res, where) {
   if (route === 'POST scan') { req.resume(); return reply(res, 200, await scan()); }
   if (route === 'GET folders') return reply(res, 200, { folders: library.folders, media });
   if (route === 'PUT folders') { const body = await readJson(req); return reply(res, 200, { folders: await alone(() => setFolders(body?.folders)) }); }
-  throw new Problem(['library', 'tracks', 'uploads', 'scan', 'folders'].includes(pathname.slice(5)) ? 405 : 404, 'There is nothing here.');
+  if (route === 'GET publish') return reply(res, 200, showPortfolio());
+  if (route === 'PUT publish/folder') { const body = await readJson(req); return reply(res, 200, await alone(() => choosePortfolio(body?.path))); }
+  if (route === 'POST publish') { const body = await readJson(req); return reply(res, 200, await alone(() => publishNow(body))); }
+  const picture = /^GET publish\/cover\/([a-z0-9-]+\.(?:webp|png|jpe?g))$/.exec(route);
+  if (picture && library.portfolio) { // covers of the public collection, for the Admin page
+    const now = readPortfolio(portfolioAt(library.portfolio)), found = publish.filesOf(now.manifest).includes(picture[1]) && inTree(now.folder, 'assets', 'os', 'music', picture[1]);
+    if (isFile(found)) return sendFile(req, res, found, fs.statSync(found), { 'Content-Security-Policy': "default-src 'none'; sandbox" });
+  }
+  throw new Problem(['library', 'tracks', 'uploads', 'scan', 'folders', 'publish', 'publish/folder'].includes(pathname.slice(5)) ? 405 : 404, 'There is nothing here.');
 }
 
 const server = http.createServer((req, res) => {

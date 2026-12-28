@@ -28,6 +28,7 @@
     sound: 'M4 9.500v5h3.500L12 18.500v-13L7.500 9.500ZM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11',
     mute: 'M4 9.500v5h3.500L12 18.500v-13L7.500 9.500ZM16 9.500l5 5M21 9.500l-5 5',
     search: 'M17 10.500a6.500 6.500 0 1 1-13 0 6.500 6.500 0 0 1 13 0ZM15.500 15.500L20 20',
+    up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', more: 'M6 9.500l6 6 6-6',
     folder: 'M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'
   };
   const icon = name => {
@@ -61,6 +62,8 @@
     if (t.startsWith('audio/') || /^(mp3|m4a|wav|flac|ogg|opus|aac)$/.test(e)) return 'audio';
     return null;
   };
+  const EFFECTS = { '': 'None', silk: 'Red Silk', midnight: 'Midnight', golden: 'Golden Hour', cherry: 'Cherry Wine', dream: 'Dreamscape', aura: 'Album Aura', cinema: 'Cinema' };
+  const COVERS = { night: 'Night', city: 'City lights', glow: 'Glow', grid: 'Grid', noon: 'Noon', wine: 'Wine', heart: 'Heart', loop: 'Loop' };
   const failed = e => e?.name === 'QuotaExceededError' ? 'There is not enough space in this browser for that file.' : e?.message || 'That did not work. Try again.';
   const demos = () => lib().tracks.filter(t => t.store === 'demo');
   const mine = () => lib().tracks.filter(t => t.store !== 'demo');
@@ -108,7 +111,7 @@
   const batch = { items: [], running: 0, chain: Promise.resolve() };
   const uploads = new Map(); // slot key → 0..1
   const rows = new Map(); // track id → { sig, el }
-  let watcher = null, scanNote = [], toastTimer = 0, asked = null;
+  let watcher = null, scanNote = [], toastTimer = 0, asked = null, place = 'home';
 
   function say(text, opts = {}) {
     if (!root) return;
@@ -353,10 +356,13 @@
 
   const FILTERS = { all: ['All', () => true], video: ['Missing video', t => !t.video], lyrics: ['Missing lyrics', t => !t.lines?.length], hidden: ['Hidden', t => t.hidden] };
 
+  const sections = now => h('nav', { class: 'st-sections', 'aria-label': 'Admin' }, [['home', 'Library', () => openHome(null)], ['os', 'Joelito OS', () => openOs(null)]].map(([k, label, go]) =>
+    h('button', { 'aria-current': k === now ? 'page' : null, 'data-k': 'go-' + k, onclick: go }, label)));
+
   function openHome(focusId) {
-    dropPreview(); hush(); rows.clear(); page = 'home'; root.classList.remove('is-editing');
+    dropPreview(); hush(); rows.clear(); page = place = 'home'; root.classList.remove('is-editing');
     const say1 = h('p', { class: 'st-hint' });
-    const main = h('div', { class: 'st-home' },
+    const main = h('div', { class: 'st-home' }, sections('home'),
       h('div', { class: 'st-heading' }, h('h1', { tabindex: '-1' }, 'Library'),
         h('div', { class: 'st-actions' }, h('button', { class: 'st-btn', 'data-k': 'jump', onclick: () => { const t = root.querySelector('#st-uploads'); t.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }); t.focus({ preventScroll: true }); } }, 'My uploads'),
           h('button', { class: 'st-btn is-main', 'data-k': 'new', onclick: () => openEditor() }, 'Add a track'))),
@@ -385,7 +391,7 @@
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const toTop = () => root.scrollIntoView({ block: 'start' });
 
-  const refresh = () => { if (page === 'edit') draft?.sync?.(); else paint(); };
+  const refresh = () => { if (page === 'edit') draft?.sync?.(); else if (page === 'os') paintOs(); else paint(); };
   function paint() { if (root && page === 'home' && !frame) frame = requestAnimationFrame(() => { frame = 0; if (root && page === 'home') keepFocus(drawHome); }); }
   function drawHome() { drawBatch(); drawWanted(); drawList(); }
 
@@ -466,7 +472,7 @@
     if (!now.length) root.querySelector('.st-head-row').hidden = true;
     for (const b of root.querySelectorAll('[data-filter]')) { b.setAttribute('aria-pressed', String(b.dataset.filter === home.filter)); b.lastChild.textContent = b.dataset.filter === 'all' ? '' : ` ${all.filter(FILTERS[b.dataset.filter][1]).length}`; }
     now.forEach((t, i) => {
-      const sig = JSON.stringify([t.title, t.artist, t.album, t.hidden, t.art, t.profile, !!t.audio, !!t.video, !!t.canvas, t.lines?.length, t.added]);
+      const sig = JSON.stringify([t.title, t.artist, t.album, t.hidden, t.art, t.profile, !!t.audio, !!t.video, !!t.canvas, t.lines?.length, t.added, t.show]);
       let row = rows.get(t.id); if (!row || row.sig !== sig) { const old = row?.el; row = { sig, el: listRow(t) }; rows.set(t.id, row); if (old?.parentNode) old.replaceWith(row.el); }
       row.el.querySelector('input').checked = home.picked.has(t.id); row.el.classList.toggle('is-picked', home.picked.has(t.id));
       if (list.children[i] !== row.el) list.insertBefore(row.el, list.children[i] || null);
@@ -485,7 +491,7 @@
     return h('li', { class: t.hidden ? 'is-hidden' : '' },
       h('label', { class: 'st-pick-box' }, h('input', { type: 'checkbox', 'data-k': 'pick-' + t.id, 'aria-label': 'Select ' + t.title, onchange: e => { home.picked[e.target.checked ? 'add' : 'delete'](t.id); paint(); } })),
       coverBox(t, 'button', { 'data-k': 'play-' + t.id, 'aria-label': 'Preview ' + t.title, title: 'Preview', onclick: () => previewTrack(cur()) }),
-      h('div', { class: 'st-name' }, h('strong', {}, t.title), h('small', {}, [t.artist, t.album, t.hidden && 'Hidden'].filter(Boolean).join(' · ')), h('small', { class: 'st-parts' }, plain[0].toUpperCase() + plain.slice(1))),
+      h('div', { class: 'st-name' }, h('strong', {}, t.title), h('small', {}, [t.artist, t.album, t.hidden && 'Hidden', t.show && 'Joelito OS'].filter(Boolean).join(' · ')), h('small', { class: 'st-parts' }, plain[0].toUpperCase() + plain.slice(1))),
       Object.values(have).map(on => h('span', { class: 'st-has', 'aria-hidden': 'true' }, on ? icon('check') : '–')),
       h('div', { class: 'st-row-actions' }, act('hide', t.hidden ? 'Show' : 'Hide', () => setHidden([cur()], !t.hidden)), act('del', 'Delete', () => remove([cur()])), act('edit', 'Edit', () => openEditor(cur()))));
   }
@@ -567,22 +573,23 @@
 
   // ---------- Editor ----------
 
-  const FIELDS = ['title', 'artist', 'album', 'year', 'trackNo', 'sound', 'videoOffset', 'colors', 'lrc', 'hidden'];
-  const fieldsOf = t => ({ title: t.title || '', artist: t.artist || '', album: t.album || '', year: t.year ? String(t.year) : '', trackNo: t.trackNo ? String(t.trackNo) : '', sound: t.sound || (t.audio ? 'audio' : 'video'), videoOffset: +t.videoOffset || 0, colors: t.colors || null, lrc: t.lines?.length ? toLrc(t.lines) : t.lyrics || '', hidden: !!t.hidden });
+  const FIELDS = ['title', 'artist', 'album', 'year', 'trackNo', 'sound', 'videoOffset', 'colors', 'lrc', 'hidden', 'show', 'rights', 'tint', 'effect', 'instrumental'];
+  const fieldsOf = t => ({ title: t.title || '', artist: t.artist || '', album: t.album || '', year: t.year ? String(t.year) : '', trackNo: t.trackNo ? String(t.trackNo) : '', sound: t.sound || (t.audio ? 'audio' : 'video'), videoOffset: +t.videoOffset || 0, colors: t.colors || null, lrc: t.lines?.length ? toLrc(t.lines) : t.lyrics || '', hidden: !!t.hidden, show: !!t.show, rights: !!t.rights, tint: t.tint || null, effect: t.effect || null, instrumental: !!t.instrumental });
   const dirty = d => !!d && (Object.keys(d.files).length > 0 || FIELDS.some(k => JSON.stringify(d.now[k]) !== JSON.stringify(d.was[k])));
   const guard = e => { if (dirty(draft)) { e.preventDefault(); e.returnValue = ''; } };
 
   async function leaveEditor() {
     if (draft?.busy) return;
     if (dirty(draft) && !await confirm('Leave without saving?', 'Your changes to this track will be lost.', 'Discard changes', 'Keep editing')) return;
-    const id = draft?.track.id; endDraft(); openHome(id || null);
+    const { track, from } = draft; endDraft(); back(from, track.id || null);
   }
+  const back = (from, id) => from === 'os' ? openOs(id) : openHome(id);
   function endDraft() { releaseUrls(); draft = null; removeEventListener('beforeunload', guard); }
   function releaseUrls() { for (const u of draft?.own || []) URL.revokeObjectURL(u); if (draft) { draft.own = []; draft.urls = {}; } }
 
-  function openEditor(track, resume) {
+  function openEditor(track, resume, from) {
     dropPreview(); hush(); page = 'edit'; root.classList.add('is-editing');
-    if (!resume) { const was = fieldsOf(track || {}); draft = { track: track || {}, was, now: { ...was }, files: {}, urls: {}, own: [], colorsTouched: false, offsetTouched: false }; addEventListener('beforeunload', guard); }
+    if (!resume) { const was = fieldsOf(track || {}); draft = { track: track || {}, was, now: { ...was }, files: {}, urls: {}, own: [], colorsTouched: false, offsetTouched: false, from }; addEventListener('beforeunload', guard); }
     const d = draft, now = d.now, alive = () => root && draft === d && page === 'edit' && view.isConnected;
     preview = createPreview(); const pv = preview;
     const file = k => d.files[k], has = k => d.files[k] === null ? false : !!(d.files[k] || d.track[k]);
@@ -598,14 +605,14 @@
       const p = PARTS[k], round = k === 'profile', small = k === 'art' || k === 'profile';
       const pic = h('span', { class: 'st-pic' + (round ? ' is-round' : '') + (small ? '' : ' is-symbol') }), sub = h('small');
       const open = h('button', { class: 'st-pick-main', 'data-k': 'pick-' + k, onclick: async () => { const [f] = await choose({ accept: p.accept }); if (f && alive()) put(k, f); } }, pic, h('span', { class: 'st-pick-text' }, p.label, sub), small ? null : h('span', { class: 'st-plus' }, icon('plus')));
-      const off = h('button', { class: 'st-round', 'aria-label': 'Remove ' + p.label.toLowerCase(), title: 'Remove', onclick: () => { if (d.track[k]) d.files[k] = null; else delete d.files[k]; load(k).then(() => open.focus()); } }, icon('close'));
+      const off = h('button', { class: 'st-round', 'aria-label': 'Remove ' + p.label.toLowerCase(), title: 'Remove', onclick: () => { if (d.track[k]) d.files[k] = null; else delete d.files[k]; if (k !== 'profile') now.rights = false; load(k).then(() => open.focus()); } }, icon('close'));
       picks[k] = { pic, sub, off, open }; return h('div', { class: 'st-pick' }, open, off);
     };
     function put(k, f) {
       const got = kindOf(f), want = { audio: 'audio', video: 'video', canvas: 'video', art: 'art', profile: 'art' }[k];
       if (!f.size) return tell(`${f.name} is empty.`, true);
       if (got !== want) return tell(`${f.name} does not look like ${{ audio: 'a song', video: 'a video', art: 'an image' }[want]}.`, true);
-      d.files[k] = f; tell('');
+      d.files[k] = f; tell(''); if (k !== 'profile') now.rights = false; // Another file, another confirmation.
       if (k === 'audio' || k === 'video') { now.videoOffset = offset.value = 0; d.offsetTouched = false; matchNote.textContent = ''; } // New files, new timing. The library matches it after saving.
       if (k === 'audio' && has('video') && !d.track.audio) now.sound = 'audio';
       load(k);
@@ -671,6 +678,18 @@
     const reset = h('button', { class: 'st-btn is-small', 'data-k': 'recolour', onclick: () => { d.colorsTouched = false; extract(d.urls.art); } }, 'Take from the cover');
     const colours = h('div', { class: 'st-group' }, h('span', { class: 'st-label', id: 'st-colours' }, 'Colours'), h('div', { class: 'st-swatches', role: 'group', 'aria-labelledby': 'st-colours' }, swatches, reset));
 
+    // Joelito OS
+    const tick = (key, label) => h('label', { class: 'st-check' }, h('input', { type: 'checkbox', checked: now[key], 'data-k': 'os-' + key, onchange: e => { now[key] = e.target.checked; changed(); } }), h('span', {}, label));
+    const showIt = tick('show', 'Show in Joelito OS'), rights = tick('rights', 'I made this or have permission to share it publicly'), instrumental = tick('instrumental', 'Instrumental, no lyrics to show');
+    const tint = h('input', { type: 'color', 'aria-label': 'Accent colour', 'data-k': 'os-tint', oninput: () => { now.tint = tint.value; changed(); } });
+    const tintReset = h('button', { class: 'st-btn is-small', 'data-k': 'os-tint-reset', onclick: () => { now.tint = null; changed(); tint.focus(); } }, 'Take from the cover');
+    const effect = h('select', { id: 'st-effect', 'data-k': 'os-effect', onchange: () => { now.effect = effect.value || null; changed(); } }, Object.entries(EFFECTS).map(([v, label]) => h('option', { value: v, selected: v === (now.effect || '') }, label)));
+    const osNote = h('p', { class: 'st-hint' });
+    const osMore = h('div', { class: 'st-os-more' },
+      h('div', { class: 'st-os-pair' }, h('div', {}, h('span', { class: 'st-label' }, 'Accent colour'), h('div', { class: 'st-swatches' }, tint, tintReset)), h('div', {}, h('label', { class: 'st-label', for: 'st-effect' }, 'Desktop effect'), effect)),
+      instrumental, rights);
+    const os = h('div', { class: 'st-group st-os', role: 'group', 'aria-label': 'Joelito OS' }, h('span', { class: 'st-label' }, 'Joelito OS'), showIt, osNote, osMore);
+
     const facts = h('dl', { class: 'st-facts' });
     const hide = h('label', { class: 'st-check' }, h('input', { type: 'checkbox', checked: now.hidden, 'data-k': 'hidden', onchange: e => { now.hidden = e.target.checked; changed(); } }), 'Hide from the player');
     const progress = h('progress', { max: 1, value: 0, hidden: true, 'aria-label': 'Saving' });
@@ -682,17 +701,18 @@
         h('div', { class: 'st-pair' }, field('title', 'Track title', { placeholder: 'Song name', required: true }), field('artist', 'Artist', { placeholder: 'Artist name', required: true })),
         h('div', { class: 'st-trio' }, field('album', 'Album', { placeholder: 'Optional' }), field('year', 'Year', { inputmode: 'numeric', maxlength: 4 }), field('trackNo', 'Track no.', { inputmode: 'numeric', maxlength: 3 })),
         h('div', { class: 'st-pair' }, pick('art'), pick('profile')), pick('audio'), pick('video'), pick('canvas'),
-        timing, words, colours, facts,
-        h('div', { class: 'st-line' }, hide, d.track.id && h('button', { class: 'st-btn is-small', onclick: async () => { const t = d.track; if (await remove([t])) { if (!lib().tracks.some(x => x.id === t.id)) { endDraft(); openHome(null); } } } }, 'Delete track'))),
+        timing, words, colours, os, facts,
+        h('div', { class: 'st-line' }, hide, d.track.id && h('button', { class: 'st-btn is-small', onclick: async () => { const t = d.track; if (await remove([t])) { if (!lib().tracks.some(x => x.id === t.id)) { endDraft(); back(d.from, null); } } } }, 'Delete track'))),
       aside,
       h('div', { class: 'st-save' }, progress, status, h('div', { class: 'st-actions' }, save, cancel)));
-    const view = h('div', { class: 'st-edit' }, h('div', { class: 'st-heading' }, h('h1', { tabindex: '-1' }, d.track.id ? 'Edit track' : 'Add a track'), h('button', { class: 'st-btn', 'data-k': 'back', onclick: leaveEditor }, 'My uploads')), form);
+    const view = h('div', { class: 'st-edit' }, h('div', { class: 'st-heading' }, h('h1', { tabindex: '-1' }, d.track.id ? 'Edit track' : 'Add a track'), h('button', { class: 'st-btn', 'data-k': 'back', onclick: leaveEditor }, d.from === 'os' ? 'Joelito OS' : 'My uploads')), form);
     d.put = put; d.lrcFile = lrcFile;
     // The library may find the timing or colours while the editor is open. Take them unless they were changed here.
     d.sync = () => {
       const live = d.track.id && fieldsOf(d.track); if (!live || d.busy) return;
       if (!d.offsetTouched && !d.files.audio && !d.files.video) { d.was.videoOffset = now.videoOffset = live.videoOffset; offset.value = live.videoOffset; }
       if (!d.colorsTouched && !('art' in d.files) && live.colors) d.was.colors = now.colors = live.colors;
+      if (now.rights === d.was.rights) d.was.rights = now.rights = live.rights;
       changed();
     };
 
@@ -709,6 +729,8 @@
       pv.set({ title: now.title, artist: now.artist, art: d.urls.art || (!Object.keys(PARTS).some(has) ? 'assets/0.webp' : null), photo: d.urls.profile, audio: d.urls.audio, video: d.urls.video, canvas: d.urls.canvas, lines: read.lines, colors: now.colors, sound: now.sound, offset: now.videoOffset });
       const rows = ['audio', 'video', 'canvas'].filter(has).map(k => { const f = file(k), m = d.track.files?.[k], len = k === 'audio' ? pv.audioLength : k === 'video' ? pv.videoLength : NaN; return [PARTS[k].label, [clock(len) || (k === 'audio' && !f ? clock(d.track.duration) : ''), (f || m?.size) && size((f || m).size), ext((f || m)?.name).toUpperCase()].filter(Boolean).join(' · ') || 'Saved']; });
       facts.replaceChildren(...rows.map(([a, b]) => h('div', {}, h('dt', {}, a), h('dd', {}, b)))); facts.hidden = !rows.length;
+      osMore.hidden = !now.show; rights.firstChild.checked = now.rights; tint.value = now.tint || now.colors?.[0] || '#f29b7c'; tintReset.disabled = !now.tint;
+      osNote.textContent = !now.show ? 'Off. This track stays in your private library.' : now.rights ? 'It becomes public when you publish on the Joelito OS page.' : 'It cannot be published until you confirm that you may share it.';
       const isDirty = dirty(d); save.disabled = d.track.id ? !isDirty : false;
       if (!d.busy && !status.classList.contains('is-error')) status.textContent = isDirty && d.track.id ? 'Unsaved changes' : '';
     }
@@ -725,9 +747,10 @@
       if (!has('audio') && !has('video')) { tell('Choose a song, a video, or both.', true); return picks.audio.open.focus(); }
       const read = readLrc(now.lrc), plain = !read.lines.length; if (read.untimed.length && !plain) return wrong('lrc', 'Some lyric lines have a time and some do not. Set the missing times or remove those lines.');
       d.busy = true; pv.stop(); form.inert = true; progress.hidden = false; progress.removeAttribute('value'); tell('Saving…');
-      const isNew = !d.track.id, all = { title: now.title.trim(), artist: now.artist.trim(), album: now.album.trim() || null, year: +now.year || null, trackNo: +now.trackNo || null, sound: now.sound, colors: now.colors, hidden: now.hidden };
+      const isNew = !d.track.id, all = { title: now.title.trim(), artist: now.artist.trim(), album: now.album.trim() || null, year: +now.year || null, trackNo: +now.trackNo || null, sound: now.sound, colors: now.colors, hidden: now.hidden, show: now.show, rights: now.rights, tint: now.tint, effect: now.effect, instrumental: now.instrumental };
       // Only what was changed here: the library may have found the timing or colours in the meantime.
       const data = isNew ? all : { id: d.track.id }; if (!isNew) for (const k in all) if (JSON.stringify(now[k]) !== JSON.stringify(d.was[k])) data[k] = all[k];
+      data.confirmed = now.rights; // asked for again when a file changes
       if (d.offsetTouched) data.videoOffset = now.videoOffset;
       if (now.lrc !== d.was.lrc) { data.lines = plain ? null : read.lines; data.lyrics = plain ? now.lrc.trim() || null : null; }
       const sound = now.sound;
@@ -735,7 +758,7 @@
         const saved = await lib().save(data, d.files, p => { progress.value = p; });
         if (saved.audio && saved.video && saved.sound !== sound) await lib().save({ id: saved.id, sound });
         d.busy = false; if (draft === d) endDraft(); if (!root) return;
-        openHome(saved.id); say(isNew ? `${saved.title} is in your library.` : `${saved.title} saved.`, saved.hidden ? {} : { track: saved });
+        back(d.from, saved.id); say(isNew ? `${saved.title} is in your library.` : `${saved.title} saved.`, saved.hidden ? {} : { track: saved });
       } catch (err) { d.busy = false; form.inert = false; progress.hidden = true; tell(failed(err), true); save.focus(); }
     }
 
@@ -743,6 +766,189 @@
     for (const k of Object.keys(PARTS)) load(k);
     changed(); if (resume) say('Your unsaved changes are still here.');
     view.querySelector('h1').focus({ preventScroll: true }); toTop();
+    if (d.from === 'os' && !resume) { os.scrollIntoView({ block: 'center' }); showIt.firstChild.focus({ preventScroll: true }); }
+  }
+
+  // ---------- Joelito OS: what visitors of the portfolio can play ----------
+  // `base` is the public collection as it is in the portfolio, `plan` what the owner wants it to become. Nothing leaves before Publish.
+
+  const os = { base: null, text: '', folder: null, files: [], problem: '', plan: null, open: new Set(), asking: false, note: '' };
+  const SLUGS = ['forme', 'signbridge', 'transitgo', 'jyn', 'afterglow', 'liloan'];
+  const kept = () => { try { return JSON.parse(localStorage.getItem('ag:joelito')) || null; } catch { return null; } };
+  const keepPlan = () => { try { localStorage.setItem('ag:joelito', JSON.stringify({ text: os.text, plan: os.plan })); } catch { /* it lasts until the page closes */ } };
+  function setBase({ text, manifest = null, folder = null, files = [], problem = '' }) {
+    Object.assign(os, { folder, files, problem, base: null, plan: null, text: '' }); if (!text) return;
+    os.base = manifest || AG.publish.check(AG.publish.parse(text)); os.text = text;
+    const old = kept(), fresh = AG.publish.planOf(os.base); os.plan = old?.text === text && old.plan ? old.plan : fresh;
+    os.note = old && old.text !== text && !AG.publish.same(old.plan, AG.publish.planOf(AG.publish.parse(old.text))) ? 'music.js was changed since you were last here. Your unpublished playlist changes were set aside.' : '';
+    keepPlan();
+  }
+  const songsNow = () => os.base ? AG.publish.songs(os.base, lib().tracks, os.plan.removed) : [];
+  const titleOf = s => (s.track || s.entry).title;
+
+  let osFrame = 0;
+  const paintOs = () => { if (!osFrame) osFrame = requestAnimationFrame(() => { osFrame = 0; if (root && page === 'os') keepFocus(drawOs); }); };
+  async function openOs(focusId) {
+    dropPreview(); hush(); page = place = 'os'; root.classList.remove('is-editing');
+    root.querySelector('.st-view').replaceChildren(h('div', { class: 'st-home st-public' }, sections('os'),
+      h('div', { class: 'st-heading' }, h('h1', { tabindex: '-1' }, 'Joelito OS'), h('button', { class: 'st-btn is-main', 'data-k': 'review', hidden: true, onclick: openReview }, 'Review and publish')),
+      h('div', { class: 'st-os-body' }, h('p', { class: 'st-hint' }, 'Opening the public collection…'))));
+    const view = root.querySelector('.st-public');
+    if (focusId !== undefined) { root.querySelector('h1').focus({ preventScroll: true }); toTop(); }
+    try {
+      if (lib().mode === 'server') setBase(await lib().portfolio.get());
+      else if (!os.base) { const old = kept(); if (old?.text) try { setBase({ text: old.text }); } catch { /* choose the file again */ } }
+    } catch (e) { os.base = null; os.problem = failed(e); }
+    if (!root || !view.isConnected) return; drawOs();
+    const row = focusId && [...view.querySelectorAll('[data-k]')].find(e => e.dataset.k === 'os-edit-' + focusId); if (row) { row.focus({ preventScroll: true }); row.scrollIntoView({ block: 'center' }); }
+  }
+
+  function drawOs() {
+    const body = root.querySelector('.st-os-body'); root.querySelector('[data-k=review]').hidden = !os.base;
+    body.replaceChildren(...[
+      h('p', { class: 'st-hint st-lead' }, 'Every visitor of the portfolio can play and download what is listed here. The rest of your library stays private.'), os.note && h('p', { class: 'st-hint is-error', role: 'status' }, os.note),
+      drawPlace(), os.base && drawSongs(), os.base && drawPlaylists(), os.base && drawProjects()].filter(Boolean));
+  }
+  const heading = (id, title, hint, ...rest) => h('div', { class: 'st-section-head' }, h('div', {}, h('h2', { id }, title), hint && h('p', { class: 'st-hint' }, hint)), ...rest);
+
+  function drawPlace() {
+    if (lib().mode !== 'server') {
+      const ask = async () => { const [f] = await choose({ accept: '.js,text/javascript' }); if (!f) return; try { setBase({ text: await f.text() }); say('The public collection is open.'); } catch (e) { say(failed(e), { error: true }); } drawOs(); };
+      return h('section', { 'aria-labelledby': 'st-place' }, heading('st-place', 'Portfolio', os.base ? 'Working from the music.js you chose. Choose it again if it was changed since.' : 'Choose assets/data/music.js from your portfolio folder. Afterglow then gives you a .zip to unpack there.',
+        h('button', { class: 'st-btn', 'data-k': 'place', onclick: ask }, os.base ? 'Choose again' : 'Choose music.js')));
+    }
+    if (os.folder && !os.problem && !os.asking) return h('section', { 'aria-labelledby': 'st-place' }, heading('st-place', 'Portfolio', null, h('button', { class: 'st-btn', 'data-k': 'place', onclick: () => { os.asking = true; drawOs(); root.querySelector('#st-portfolio').focus(); } }, 'Change')), h('p', { class: 'st-place' }, icon('folder'), h('span', {}, os.folder)));
+    const input = h('input', { id: 'st-portfolio', type: 'text', value: os.folder || '', spellcheck: 'false', autocomplete: 'off', placeholder: 'C:\\Users\\you\\portfolio', 'data-k': 'portfolio' });
+    return h('section', { 'aria-labelledby': 'st-place' }, h('h2', { id: 'st-place' }, 'Portfolio'), os.problem && h('p', { class: 'st-hint is-error', role: 'status' }, os.problem),
+      h('form', { class: 'st-add-path is-plain', onsubmit: async e => {
+        e.preventDefault(); const value = input.value.trim().replace(/^"|"$/g, ''); if (!value) return input.focus();
+        try { setBase(await lib().portfolio.choose(value)); os.asking = false; drawOs(); root.querySelector('[data-k=place]').focus(); say('The public collection is open.'); } catch (err) { say(failed(err), { error: true }); }
+      } }, h('label', { for: 'st-portfolio' }, 'Folder of the portfolio on this computer'), h('div', {}, input, h('button', { class: 'st-btn', type: 'submit' }, 'Open'), os.asking && h('button', { class: 'st-btn', onclick: () => { os.asking = false; drawOs(); root.querySelector('[data-k=place]').focus(); } }, 'Cancel'))));
+  }
+
+  function drawSongs() {
+    const list = songsNow(), others = mine().filter(t => !t.show), staying = list.filter(s => !s.gone);
+    const pickSong = h('select', { 'aria-label': 'Song from your library', 'data-k': 'os-pick' }, h('option', { value: '' }, 'Song from your library'), others.map(t => h('option', { value: t.id }, `${t.title}, ${t.artist}`)));
+    const showTrack = async (track, on) => { try { await lib().save({ id: track.id, show: on }); } catch (e) { say(failed(e), { error: true }); } };
+    return h('section', { 'aria-labelledby': 'st-pub-songs' }, heading('st-pub-songs', 'Songs', `${count(staying.length, 'song')} after the next publish.`),
+      h('ul', { class: 'st-rows' }, list.map(s => {
+        const { entry, track, gone } = s, song = track || entry, { blocks } = track && !gone ? AG.publish.look(track) : { blocks: [] };
+        const state = gone ? 'Comes out when you publish' : blocks.length ? blocks[0] : !entry ? 'New' : 'Public';
+        const act = on => { if (track) showTrack(track, on); else { os.plan.removed = on ? os.plan.removed.filter(id => id !== entry.id) : [...os.plan.removed, entry.id]; keepPlan(); paintOs(); } };
+        return h('li', { class: gone ? 'is-gone' : '' }, publicCover(entry, track), h('div', { class: 'st-name' }, h('strong', {}, song.title), h('small', {}, [song.artist, song.album].filter(Boolean).join(' · '))),
+          h('span', { class: 'st-state' + (blocks.length ? ' needs' : '') }, state),
+          h('div', { class: 'st-row-actions' }, track && h('button', { class: 'st-round', 'data-k': 'os-edit-' + track.id, 'aria-label': 'Edit ' + song.title, title: 'Edit', onclick: () => openEditor(track, false, 'os') }, icon('edit')),
+            gone ? h('button', { class: 'st-btn is-small', 'data-k': 'os-act-' + s.key, 'aria-label': `Keep ${song.title}`, onclick: () => act(true) }, 'Keep') : h('button', { class: 'st-round', 'data-k': 'os-act-' + s.key, 'aria-label': `Take ${song.title} out`, title: 'Take out', onclick: () => act(false) }, icon('close'))));
+      })), !list.length && h('p', { class: 'st-empty' }, 'No public songs.'),
+      others.length > 0 && h('div', { class: 'st-adder' }, pickSong, h('button', { class: 'st-btn', 'data-k': 'os-add', onclick: async () => { const t = mine().find(x => x.id === pickSong.value); if (!t) return pickSong.focus(); await showTrack(t, true); if (t.show) t.rights ? say(`${t.title} is on the list.`) : openEditor(t, false, 'os'); } }, 'Add song')));
+  }
+  function publicCover(entry, track) {
+    const file = AG.publish.fileOf(entry?.art), box = h('span', { class: 'st-thumb' }, icon('note'));
+    const put = src => { if (!src) return; const img = h('img', { alt: '', src }); img.onerror = () => img.remove(); box.prepend(img); };
+    if (track?.art) lib().url(track, 'art').then(put, () => {}); else if (file && lib().mode === 'server') put('api/publish/cover/' + file);
+    return box;
+  }
+
+  function drawPlaylists() {
+    const songs = songsNow().filter(s => !s.gone), find = ref => songs.find(s => s.key === ref), { playlists } = os.plan, change = () => { keepPlan(); paintOs(); };
+    // A new song is known by its library id until it is published, so older references to it still count.
+    const full = p => p.tracks.map(find).filter(Boolean);
+    const move = (p, ref, by) => { const now = full(p).map(s => s.key), i = now.indexOf(ref); now.splice(i, 1); if (by) now.splice(i + by, 0, ref); p.tracks = now; change();
+      // At either end one arrow switches off, so the focus goes to the other one.
+      if (by) requestAnimationFrame(() => { const at = way => root?.querySelector(`[data-k="${way}-${p.id}-${CSS.escape(ref)}"]`), key = by < 0 ? 'up' : 'down', el = at(key); (el?.disabled ? at(by < 0 ? 'down' : 'up') : el)?.focus({ preventScroll: true }); });
+    };
+    const row = p => {
+      const open = os.open.has(p.id), list = full(p), rest = songs.filter(s => !list.includes(s)), id = 'st-pl-' + p.id;
+      const title = h('strong', {}, p.name || 'Untitled'), text = (key, label, max) => h('label', { class: 'st-field' }, label, h('input', { type: 'text', value: p[key] || '', maxlength: max, autocomplete: 'off', 'data-k': `pl-${key}-${p.id}`, oninput: e => { p[key] = e.target.value; if (key === 'name') title.textContent = p.name || 'Untitled'; keepPlan(); } }));
+      const add = h('select', { 'aria-label': `Add a song to ${p.name}`, 'data-k': 'pl-add-' + p.id, onchange: e => { if (e.target.value) { p.tracks = [...list.map(s => s.key), e.target.value]; change(); } } }, h('option', { value: '' }, 'Add a song'), rest.map(s => h('option', { value: s.key }, `${titleOf(s)}, ${(s.track || s.entry).artist}`)));
+      return h('li', {}, h('button', { class: 'st-fold', 'aria-expanded': String(open), 'aria-controls': id, 'data-k': 'pl-' + p.id, onclick: () => { os.open[open ? 'delete' : 'add'](p.id); paintOs(); } }, h('span', { class: 'st-name' }, title, h('small', {}, list.length ? count(list.length, 'song') + (os.plan.featured === p.id ? ' · Featured' : '') : 'Empty, hidden from visitors')), icon('more')),
+        open && h('div', { class: 'st-fold-body', id },
+          h('div', { class: 'st-os-pair' }, text('name', 'Name', 80), h('label', { class: 'st-field' }, 'Cover', h('select', { 'data-k': 'pl-cover-' + p.id, onchange: e => { p.cover = e.target.value; keepPlan(); } }, Object.entries(COVERS).map(([v, label]) => h('option', { value: v, selected: v === p.cover }, label))))), text('note', 'Note', 200),
+          h('ol', { class: 'st-order' }, list.map((s, i) => h('li', {}, h('span', { class: 'st-num-text' }, i + 1), h('div', { class: 'st-name' }, h('strong', {}, titleOf(s)), h('small', {}, (s.track || s.entry).artist)),
+            h('button', { class: 'st-round', disabled: !i, 'data-k': `up-${p.id}-${s.key}`, 'aria-label': `Move ${titleOf(s)} up`, onclick: () => move(p, s.key, -1) }, icon('up')),
+            h('button', { class: 'st-round', disabled: i === list.length - 1, 'data-k': `down-${p.id}-${s.key}`, 'aria-label': `Move ${titleOf(s)} down`, onclick: () => move(p, s.key, 1) }, icon('down')),
+            h('button', { class: 'st-round', 'data-k': `off-${p.id}-${s.key}`, 'aria-label': `Take ${titleOf(s)} out of ${p.name}`, onclick: () => { move(p, s.key, 0); requestAnimationFrame(() => root?.querySelector(`[data-k="pl-add-${p.id}"]`)?.focus()); } }, icon('close'))))),
+          h('div', { class: 'st-line' }, rest.length ? add : h('span'), h('button', { class: 'st-btn is-small', 'data-k': 'pl-del-' + p.id, onclick: async () => {
+            if (!await confirm(`Delete “${p.name}”?`, 'The songs in it stay public.', 'Delete')) return;
+            os.plan.playlists = os.plan.playlists.filter(x => x !== p); if (os.plan.featured === p.id) os.plan.featured = null; for (const slug in os.plan.projects) if (os.plan.projects[slug] === p.id) delete os.plan.projects[slug]; keepPlan(); drawOs(); root.querySelector('[data-k=pl-new]').focus();
+          } }, 'Delete playlist'))));
+    };
+    const featured = h('select', { id: 'st-featured', 'data-k': 'featured', onchange: e => { os.plan.featured = e.target.value || null; change(); } }, h('option', { value: '' }, 'None'), playlists.map(p => h('option', { value: p.id, selected: p.id === os.plan.featured }, p.name)));
+    return h('section', { 'aria-labelledby': 'st-pub-lists' }, heading('st-pub-lists', 'Playlists', null, h('button', { class: 'st-btn', 'data-k': 'pl-new', onclick: () => {
+      const id = AG.publish.safeId('playlist', new Set([...playlists.map(p => p.id), ...os.base.tracks.map(t => t.id)]), 'playlist'); playlists.push({ id, name: 'New playlist', note: '', cover: 'night', tracks: [] }); os.open.add(id); keepPlan(); drawOs(); const name = root.querySelector(`[data-k="pl-name-${id}"]`); name.focus(); name.select();
+    } }, 'Add a playlist')), h('ul', { class: 'st-rows st-lists' }, playlists.map(row)), h('div', { class: 'st-choose' }, h('label', { for: 'st-featured', class: 'st-label' }, 'Featured playlist'), featured));
+  }
+
+  function drawProjects() {
+    const songs = songsNow().filter(s => !s.gone), { projects, playlists } = os.plan, slugs = [...new Set([...SLUGS, ...Object.keys(projects)])];
+    const row = slug => h('li', {}, h('label', { for: 'st-pr-' + slug }, slug), h('select', { id: 'st-pr-' + slug, 'data-k': 'pr-' + slug, onchange: e => { if (e.target.value) projects[slug] = e.target.value; else if (SLUGS.includes(slug)) delete projects[slug]; else projects[slug] = ''; keepPlan(); } },
+      h('option', { value: '' }, 'No soundtrack'), h('optgroup', { label: 'Playlists' }, playlists.map(p => h('option', { value: p.id, selected: projects[slug] === p.id }, p.name))), h('optgroup', { label: 'Songs' }, songs.map(s => h('option', { value: s.key, selected: projects[slug] === s.key }, titleOf(s))))));
+    const input = h('input', { id: 'st-slug', type: 'text', autocomplete: 'off', spellcheck: 'false', maxlength: 60, placeholder: 'low-tide', 'data-k': 'slug' });
+    return h('section', { 'aria-labelledby': 'st-pub-projects' }, heading('st-pub-projects', 'Project soundtracks', 'A project with a soundtrack offers it to visitors. It never starts by itself.'),
+      h('ul', { class: 'st-rows st-projects' }, slugs.map(row)),
+      h('form', { class: 'st-add-path is-plain', onsubmit: e => {
+        e.preventDefault(); const slug = input.value.trim().toLowerCase(); if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(slug)) { say('Use small letters, numbers and dashes, like low-tide.', { error: true }); return input.focus(); }
+        if (!(slug in projects)) projects[slug] = ''; keepPlan(); drawOs(); root.querySelector('#st-pr-' + slug).focus();
+      } }, h('label', { for: 'st-slug' }, 'Another project, by its short name'), h('div', {}, input, h('button', { class: 'st-btn', type: 'submit' }, 'Add project'))));
+  }
+
+  // ---------- Review and publish ----------
+
+  async function openReview() {
+    const unnamed = os.plan.playlists.find(p => !p.name.trim()); if (unnamed) { os.open.add(unnamed.id); drawOs(); root.querySelector(`[data-k="pl-name-${unnamed.id}"]`).focus(); return say('Give this playlist a name.', { error: true }); }
+    page = 'review'; hush(); const status = h('p', { class: 'st-hint', role: 'status' }, 'Preparing…'), body = h('div', {}, status);
+    const view = h('div', { class: 'st-review' }, h('div', { class: 'st-heading' }, h('h1', { tabindex: '-1' }, 'Review'), h('button', { class: 'st-btn', 'data-k': 'back', onclick: () => openOs(null) }, 'Joelito OS')), body);
+    root.querySelector('.st-view').replaceChildren(view); view.querySelector('h1').focus({ preventScroll: true }); toTop();
+    let made; try {
+      made = await AG.publish.build({ base: os.base, tracks: lib().tracks, plan: os.plan, taken: os.files.map(f => f.name), peaks: AG.publish.peaks, cover: AG.publish.cover, step: title => { status.textContent = `Preparing ${title}…`; },
+        get: async (t, k) => { const url = await lib().url(t, k); if (!url) return null; const res = await fetch(url); return res.ok ? res.blob() : null; } });
+    } catch (e) { status.textContent = failed(e); status.classList.add('is-error'); return; }
+    if (root && view.isConnected) drawReview(view, body, made);
+  }
+  const KIND = { audio: 'Song', art: 'Cover', video: 'Video', canvas: 'Canvas loop' };
+  function drawReview(view, body, made) {
+    const { report, files, manifest, gone, drop, blocked } = made, server = lib().mode === 'server', fresh = report.filter(r => r.state !== 'same' || r.blocks.length || r.warnings.length), same = report.filter(r => !fresh.includes(r)), total = files.reduce((n, f) => n + f.size, 0);
+    const lists = manifest.playlists.filter(p => p.tracks.length), playlistsChanged = !AG.publish.same([manifest.playlists, manifest.featured, manifest.projects], [os.base.playlists, os.base.featured, os.base.projects]);
+    const names = id => manifest.playlists.find(p => p.id === id)?.name || manifest.tracks.find(t => t.id === id)?.title;
+    const status = h('p', { class: 'st-hint is-status', role: 'status' }), progress = h('progress', { max: 1, hidden: true, 'aria-label': 'Publishing' });
+    const go = h('button', { class: 'st-btn is-main', 'data-k': 'publish', disabled: blocked || !made.changed, onclick: async () => {
+      go.disabled = true; view.inert = true; progress.hidden = false; status.classList.remove('is-error'); status.textContent = server ? 'Writing the files…' : 'Packing the files…';
+      try {
+        let done; if (server) done = await lib().portfolio.write({ base: os.text, manifest, files }, p => { progress.value = p; });
+        else {
+          const text = AG.publish.write(manifest), entries = [{ name: AG.publish.MANIFEST, data: new TextEncoder().encode(text) }]; for (const f of files) entries.push({ name: AG.publish.MUSIC + f.name, data: new Uint8Array(await f.blob.arrayBuffer()) });
+          const url = URL.createObjectURL(new Blob(AG.publish.zip(entries), { type: 'application/zip' })), link = h('a', { href: url, download: 'joelito-os-music.zip', hidden: true }); root.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+          done = { text, manifest, written: entries.map(e => e.name), removed: drop.map(n => AG.publish.MUSIC + n) };
+        }
+        // Remember in the private library which entry each song became, so the next publish updates it.
+        for (const t of mine()) { const mark = made.marks.get(t.id) || null; if (mark ? !AG.publish.same(mark, t.published) : t.published && !t.show) await lib().save({ id: t.id, published: mark }).catch(() => {}); }
+        os.plan = null; setBase({ ...done, folder: done.folder || os.folder, files: done.files || [] }); os.plan = AG.publish.planOf(os.base); os.note = ''; keepPlan();
+        if (root && view.isConnected) drawDone(body, done, server);
+      } catch (e) { status.textContent = failed(e); status.classList.add('is-error'); progress.hidden = true; go.disabled = false; }
+      view.inert = false;
+    } }, server ? 'Publish to the portfolio' : 'Download the .zip');
+    const label = r => r.blocks.length ? 'Cannot be published' : { new: 'New', changed: 'Changed', same: 'Already public' }[r.state];
+    body.replaceChildren(...[
+      h('p', { class: 'st-lead' }, blocked ? 'Some songs are not ready. Fix them or take them out, then review again.' : !made.changed ? 'Nothing has changed since the last publish.' : files.length ? `${count(files.length, 'file')}, ${size(total)}, will become public. Anyone can download them from your portfolio.` : 'No new files. The list of songs, playlists or soundtracks changes.'),
+      fresh.length > 0 && h('section', { 'aria-labelledby': 'st-r-songs' }, h('h2', { id: 'st-r-songs' }, 'Songs'), h('ul', { class: 'st-rows st-report' }, fresh.map(r => h('li', { class: r.blocks.length ? 'is-blocked' : '' },
+        h('div', { class: 'st-line' }, h('div', { class: 'st-name' }, h('strong', {}, r.title), h('small', {}, r.artist)), h('span', { class: 'st-state' + (r.blocks.length ? ' needs' : '') }, label(r)), r.trackId && h('button', { class: 'st-round', 'data-k': 'r-edit-' + r.trackId, 'aria-label': 'Edit ' + r.title, title: 'Edit', onclick: () => { const t = mine().find(x => x.id === r.trackId); if (t) openEditor(t, false, 'os'); } }, icon('edit'))),
+        r.files.some(f => f.fresh) && h('ul', { class: 'st-files' }, r.files.filter(f => f.fresh).map(f => h('li', {}, h('span', {}, KIND[f.kind]), h('span', {}, f.name), h('span', {}, size(f.size))))),
+        [...r.blocks, ...r.warnings].map((text, i) => h('p', { class: 'st-hint' + (i < r.blocks.length ? ' is-error' : '') }, text)))))),
+      gone.length > 0 && h('section', { 'aria-labelledby': 'st-r-gone' }, h('h2', { id: 'st-r-gone' }, 'Taken out'), h('p', { class: 'st-hint' }, `${gone.map(t => t.title).join(', ')}. ${server ? 'Copies of the files are kept in Afterglow’s media folder.' : 'The zip cannot delete files, so remove these from assets/os/music yourself: ' + drop.join(', ') + '.'}`)),
+      h('section', { 'aria-labelledby': 'st-r-lists' }, h('h2', { id: 'st-r-lists' }, 'Playlists and soundtracks'), h('dl', { class: 'st-facts is-plain' },
+        [...lists.map(p => [p.name, p.tracks.map(names).join(', ')]), ['Featured', names(manifest.featured) || 'None'], ...Object.entries(manifest.projects).map(([slug, id]) => [slug, names(id)])].map(([a, b]) => h('div', {}, h('dt', {}, a), h('dd', {}, b)))),
+        manifest.playlists.length > lists.length && h('p', { class: 'st-hint' }, `${count(manifest.playlists.length - lists.length, 'empty playlist stays', 'empty playlists stay')} hidden.`), !playlistsChanged && h('p', { class: 'st-hint' }, 'No changes here.')),
+      same.length > 0 && h('section', { 'aria-labelledby': 'st-r-same' }, h('h2', { id: 'st-r-same' }, 'Already public, no changes'), h('p', { class: 'st-hint' }, same.map(r => r.title).join(', '))),
+      h('div', { class: 'st-save' }, progress, status, h('div', { class: 'st-actions' }, go, h('button', { class: 'st-btn', 'data-k': 'r-cancel', onclick: () => openOs(null) }, 'Cancel')))].filter(Boolean));
+  }
+  function drawDone(body, done, server) {
+    const title = root.querySelector('.st-review h1'); title.textContent = server ? 'Written to the portfolio' : 'Your .zip is ready';
+    body.replaceChildren(...[
+      h('p', { class: 'st-lead', role: 'status' }, server ? 'It is not online yet. Look at the changes in the portfolio folder, then commit and push them yourself.' : 'It is not online yet. Unpack it in the portfolio folder and replace the files it asks about. Then look at the changes, commit and push them yourself.'),
+      h('section', {}, h('h2', {}, 'Files'), h('ul', { class: 'st-paths-list' }, done.written.map(n => h('li', {}, n)))),
+      done.removed.length > 0 && h('section', {}, h('h2', {}, server ? 'Deleted' : 'Delete these yourself'), h('ul', { class: 'st-paths-list' }, done.removed.map(n => h('li', {}, n)))),
+      done.backup && h('p', { class: 'st-hint' }, `The version from before is kept in ${done.backup}`)].filter(Boolean));
+    title.focus({ preventScroll: true }); toTop();
   }
 
   // ---------- Drop anywhere ----------
@@ -774,7 +980,7 @@
     let problem = null; await lib().ready.catch(e => { problem = e; }); if (root !== here) return;
     watchDrops(life.signal); lib().on('change', refresh);
     const track = asked && mine().find(t => t.id === asked); asked = null;
-    if (draft) openEditor(null, true); else if (track) openEditor(track); else openHome();
+    if (draft) openEditor(null, true); else if (track) openEditor(track); else if (place === 'os') openOs(); else openHome();
     if (problem) say(failed(problem), { error: true });
   }
   // Opens one track in the editor, now or as soon as Admin is shown. Never replaces unsaved changes.
