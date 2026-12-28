@@ -3,7 +3,7 @@
   'use strict';
   const AG = window.AG, { ui, me, player, library } = AG, { $, h, icon, iconButton, setIcon, press, toast, clock, cover, picture, item, sheet, close, read, save, phone } = ui, prefs = me.prefs, body = document.body, root = document.documentElement;
   const bar = $('bar'), now = $('now'), verse = $('verse'), lineBox = $('lines'), queue = $('queue'), viz = $('viz');
-  let open = false, singing = false;
+  let open = false, singing = false, shown = null; const following = new Set(), tell = () => { for (const fn of following) fn(); };
 
   // ---------- Artwork ----------
   // The same parts for every look; the style sheet decides what a listener sees.
@@ -14,9 +14,9 @@
     next.dataset.src = src; next.src = src; next.decode().catch(() => {}).then(() => { if (next.dataset.src === src) for (const i of images) i.classList.toggle('on', i === next); });
   }
   async function paint() {
-    const track = player.current; if (!track) return; const url = await ui.artUrl(track); if (track !== player.current) return;
+    const track = player.current; if (!track) return; const url = await ui.artUrl(track); if (track !== player.current) return; shown = { id: track.id, url }; tell();
     swap(ambient, url); swap(walls, track.store === 'demo' ? `assets/${track.scene}.webp` : url);
-    const colors = track.colors?.length ? track.colors : await library.colors(url).catch(() => null); if (track !== player.current) return; if (colors) track.colors ||= colors;
+    const colors = track.colors?.length ? track.colors : await library.colors(url).catch(() => null); if (track !== player.current) return; if (colors) { track.colors ||= colors; tell(); }
     (colors || ['#ffac87', '#5d2f3b', '#2c3a5a']).forEach((c, i) => root.style.setProperty('--art' + i, c));
     if (prefs.get('timeline') === 'waveform') { root.style.removeProperty('--wave'); root.classList.remove('waved'); const w = await ui.wave(track); if (w && track === player.current) { root.style.setProperty('--wave', ui.waveMask(w)); root.classList.add('waved'); } }
   }
@@ -95,17 +95,18 @@
   $('scene').addEventListener('click', e => { if (e.target.closest('button,a')) return; const twice = Date.now() - tapped < 320; tapped = Date.now(); if (twice) { full(); tapped = 0; } });
 
   // ---------- Lyrics ----------
-  let lines = [], at = -1, spans = [], follow = true, freeUntil = 0; const looked = new Map(); // found online, for this visit only
+  let lines = [], at = -1, spans = [], follow = true, freeUntil = 0; const finding = new Map(), looked = new Map(); // found online, for this visit only
   const offsetOf = t => read('offset' + t?.id, 0);
-  // Real lyrics come from the song file, an .lrc of your own or a lyrics library. The five Afterglow originals have a poem written for them instead.
+  // Real lyrics come from the song file, an .lrc of your own or a lyrics library. The five Afterglow originals have words written for them instead.
   function wordsOf(t) {
     if (!t) return null; if (t.lines?.length) return { lines: t.lines }; const own = read('lines' + t.id, null) || null; if (own?.length) return { lines: own };
-    if (looked.get(t.id)?.lines?.length) return looked.get(t.id); if (t.store === 'demo') return { lines: AG.art.poems[t.scene].map((text, i, all) => ({ text, time: i * t.duration / all.length })), credit: 'A poem for this song' }; return null;
+    if (looked.get(t.id)?.lines?.length) return looked.get(t.id); if (t.store === 'demo') return { lines: AG.demoWords(t.scene, t.duration), credit: 'Words written for this song' }; return null;
   }
-  async function lookUp(t) {
+  const lookUp = t => finding.get(t.id) || (finding.set(t.id, find(t).finally(() => finding.delete(t.id))), finding.get(t.id));
+  async function find(t) {
     if (looked.has(t.id) || t.instrumental === true || !prefs.get('online')) return; looked.set(t.id, { state: 'looking' }); renderWords();
     try { const l = await AG.discover.getSynchronizedLyrics(t); looked.set(t.id, l.available ? { lines: AG.discover.toLines(l), plain: l.plainLyrics, credit: 'Lyrics from LRCLIB', url: 'https://lrclib.net' } : { state: l.instrumental || l.status === 'instrumental' ? 'instrumental' : 'none' }); } catch { looked.set(t.id, { state: 'none' }); setTimeout(() => looked.delete(t.id), 60000); }
-    if (t === player.current && singing) renderWords();
+    if (t === player.current && singing) renderWords(); tell();
   }
   function lyrics(on = !singing) {
     if (on && !open) { openNow(); if (!open) setTimeout(() => lyrics(true), 60); return; } singing = on; now.classList.toggle('singing', on); verse.hidden = !on; for (const b of document.querySelectorAll('[data-do=lyrics]')) press(b, on);
@@ -127,23 +128,41 @@
   function center(jump) { const el = lineBox.children[Math.max(0, at)]; if (!el) return; lineBox.scrollTo({ top: el.offsetTop + el.offsetHeight / 2 - lineBox.clientHeight * (phone.matches ? .36 : .44), behavior: jump || ui.calm() ? 'auto' : 'smooth' }); }
   const loose = () => { if (!lines.length || getComputedStyle(lineBox).overflowY === 'hidden') return; follow = false; $('verse-back').hidden = false; }; for (const n of ['wheel', 'touchmove']) lineBox.addEventListener(n, loose, { passive: true });
   $('verse-back').onclick = () => { follow = true; $('verse-back').hidden = true; center(false); }; addEventListener('resize', () => { if (singing && follow) center(true); });
+  const openLyrics = (t, done) => AG.pages.pickFile('.lrc,.srt,.vtt,.json,.txt', async file => { const l = AG.lyrics.parse(await file.text()); if (!l.length) return toast('That file has no timed lines.'); if (t.store === 'browser') await library.save({ ...t, lines: l }); else save('lines' + t.id, l); done?.(); tell(); toast('Lyrics added'); });
   function lyricSheet() {
     const t = player.current, out = h('output'), show = () => { const v = offsetOf(t); out.textContent = v ? `${v > 0 ? '+' : ''}${v.toFixed(1)} s` : 'In time'; }, move = by => () => { const v = by === null ? 0 : Math.round((offsetOf(t) + by) * 10) / 10; save('offset' + t.id, v); show(); at = -1; step(); }; show();
     const styles = h('div.words', { role: 'group' }, AG.pages.WORDS.map(([id, name]) => { const b = h('button', { onclick: () => { prefs.set('lyricStyle', id); for (const x of styles.children) press(x, x === b); at = -1; step(true); } }, h('i.word', { data: { style: id } }, 'Aa'), h('span', {}, name)); press(b, prefs.get('lyricStyle') === id); return b; })), size = h('input.slide', { type: 'range', min: 70, max: 150, value: prefs.get('lyricSize'), 'aria-label': 'Lyric size', oninput: () => { prefs.set('lyricSize', +size.value); size.style.setProperty('--at', (size.value - 70) / 80); if (follow) center(true); } }); size.style.setProperty('--at', (size.value - 70) / 80);
-    sheet('Lyrics', styles, h('label.slider', {}, h('span', {}, 'Size'), size), h('div.setting', {}, h('div', {}, h('b', {}, 'Timing'), h('p', {}, 'If the words come too late, move them earlier.')), h('div.stepper', {}, h('button.btn', { onclick: move(-.1), 'aria-label': 'Later' }, 'Later'), out, h('button.btn', { onclick: move(.1), 'aria-label': 'Earlier' }, 'Earlier'))), offsetOf(t) ? h('button.see', { onclick: e => { move(null)(); e.target.remove(); } }, 'Back to the original timing') : null, item('type', 'Use a lyrics file (.lrc)', () => AG.pages.pickFile('.lrc,.txt', async file => { const l = AG.lyrics.parse(await file.text()); if (!l.length) return toast('That file has no timed lines.'); if (t.store === 'browser') await library.save({ ...t, lines: l }); else save('lines' + t.id, l); close(); if (singing) renderWords(); else lyrics(true); toast('Lyrics added'); })));
+    sheet('Lyrics', styles, h('label.slider', {}, h('span', {}, 'Size'), size), h('div.setting', {}, h('div', {}, h('b', {}, 'Timing'), h('p', {}, 'If the words come too late, move them earlier.')), h('div.stepper', {}, h('button.btn', { onclick: move(-.1), 'aria-label': 'Later' }, 'Later'), out, h('button.btn', { onclick: move(.1), 'aria-label': 'Earlier' }, 'Earlier'))), offsetOf(t) ? h('button.see', { onclick: e => { move(null)(); e.target.remove(); } }, 'Back to the original timing') : null, item('type', 'Use a lyrics file', () => openLyrics(t, () => { close(); if (singing) renderWords(); else lyrics(true); })));
   }
   function videoSheet() { const t = player.current, out = h('output'), show = () => { out.textContent = `${t.videoOffset > 0 ? '+' : ''}${(t.videoOffset || 0).toFixed(1)} s`; }, move = by => () => { t.videoOffset = Math.round(((t.videoOffset || 0) + by) * 10) / 10; save('voffset' + t.id, t.videoOffset); show(); player.seek(player.time); }; show(); sheet('Video timing', h('p.quietly', {}, 'Move the picture until it matches the sound.'), h('div.setting', {}, h('div', {}, h('b', {}, 'Picture')), h('div.stepper', {}, h('button.btn', { onclick: move(.1) }, 'Later'), out, h('button.btn', { onclick: move(-.1) }, 'Earlier')))); }
 
   // ---------- Movement that follows the sound ----------
   let running = false; const pen = viz.getContext('2d'), wave = [0, 0, 0, 0];
   const drawing = () => open && singing && !lines.length && looked.get(player.current?.id)?.state !== 'looking';
-  function beat() { if (running || !open || !singing) return; running = true; requestAnimationFrame(function loop(ms) { if (!open || !singing) { running = false; pen.clearRect(0, 0, viz.width, viz.height); return; } step(); if (drawing()) paintSound(ms / 1000); else if (viz.width) viz.width = 0; if (player.playing || drawing()) requestAnimationFrame(loop); else running = false; }); }
+  function beat() { if (running || !open || !singing || body.classList.contains('live-on')) return; running = true; requestAnimationFrame(function loop(ms) { if (!open || !singing || body.classList.contains('live-on')) { running = false; pen.clearRect(0, 0, viz.width, viz.height); return; } step(); if (drawing()) paintSound(ms / 1000); else if (viz.width) viz.width = 0; if (player.playing || drawing()) requestAnimationFrame(loop); else running = false; }); }
   function paintSound(t) {
     const scale = Math.min(2, devicePixelRatio), w = viz.clientWidth, hgt = viz.clientHeight; if (viz.width !== Math.round(w * scale)) { viz.width = w * scale; viz.height = hgt * scale; } const l = player.levels(), css = getComputedStyle(root), still = ui.calm();
     pen.setTransform(scale, 0, 0, scale, 0, 0); pen.clearRect(0, 0, w, hgt); pen.globalCompositeOperation = 'lighter'; const mid = hgt * .5, force = [l.bass, l.mid, l.mid * .6 + l.treble * .4, l.treble];
     for (let k = 0; k < 4; k++) { wave[k] += (force[k] - wave[k]) * .12; pen.beginPath(); for (let x = 0; x <= w; x += 6) { const u = x / w, edge = Math.sin(Math.PI * u) ** 1.6, y = mid + edge * hgt * (.03 + wave[k] * .3) * Math.sin(u * (5 + k * 2.3) + (still ? 0 : t * (.5 + k * .17)) + k * 1.4) * (k % 2 ? -1 : 1); x ? pen.lineTo(x, y) : pen.moveTo(x, y); } pen.strokeStyle = css.getPropertyValue('--art' + (k % 3)) || '#ffac87'; pen.globalAlpha = .85 - k * .16; pen.lineWidth = 2.4 - k * .4; pen.stroke(); }
     pen.globalAlpha = 1;
   }
+
+  // ---------- Live Lyrics ----------
+  // The code, the lettering and the pictures are fetched the first time somebody asks for them.
+  let fetched = null; const script = name => new Promise((done, fail) => { const el = document.createElement('script'); el.src = `js/${name}.js`; el.async = false; el.onload = done; el.onerror = () => fail(Error(name)); document.head.append(el); });
+  const live = () => fetched ||= Promise.all([new Promise((done, fail) => { const el = document.createElement('link'); el.rel = 'stylesheet'; el.href = 'css/live.css'; el.onload = done; el.onerror = fail; document.head.append(el); }), ...['live-plan', 'live-back', 'live', 'live-view'].map(script)]).catch(e => { fetched = null; throw e; });
+  // The real loudness, unless reading it would stop the music in the background (phones) or the file does not allow it.
+  const ears = () => { if (matchMedia('(pointer:coarse)').matches) return null; const l = player.levels(); return l.energy > .002 ? l : null; };
+  const songFor = (t, url) => { const w = wordsOf(t); return { id: t.id, title: t.title, artist: t.artist, lines: w?.lines || [], wordless: !w?.lines?.length && !finding.has(t.id), colors: t.colors || null, image: t.store === 'demo' ? `assets/${t.scene}.webp` : url || null, duration: t.duration || (t.durationMs || 0) / 1000 }; };
+  async function goLive() {
+    const t = player.current; if (!t || AG.liveView?.now) return; const b = $('now-live'); b.setAttribute('aria-busy', 'true'); if (!wordsOf(t)) lookUp(t);
+    try { await live(); } catch { toast('Live Lyrics could not be loaded. Check your connection.'); return; } finally { b.removeAttribute('aria-busy'); }
+    const states = ['track', 'state', 'mode']; body.classList.add('live-on');
+    AG.liveView.open({ source: () => ({ time: player.songTime + offsetOf(player.current), duration: player.duration, playing: player.playing, waiting: player.waiting, levels: ears() }), song: () => player.current ? songFor(player.current, shown?.id === player.current.id ? shown.url : null) : null,
+      on(fn) { const run = () => { const c = player.current; if (c && !wordsOf(c) && !looked.has(c.id)) lookUp(c); fn(); }; states.forEach(n => player.on(n, run)); following.add(run); return () => { states.forEach(n => player.off(n, run)); following.delete(run); }; },
+      toggle: player.toggle, next: player.next, prev: player.prev, seek: s => player.seek(s), get volume() { return player.volume; }, set volume(v) { player.setVolume(v); }, offset: () => offsetOf(player.current), setOffset: v => { save('offset' + player.current?.id, v); at = -1; }, openFile: () => openLyrics(player.current, () => singing && renderWords()), closed: () => { body.classList.remove('live-on'); beat(); } });
+  }
+  $('now-live').onclick = goLive;
 
   // ---------- Queue ----------
   function showQueue(on = !body.classList.contains('queued')) { body.classList.toggle('queued', on); queue.inert = !on; for (const b of document.querySelectorAll('[data-do=queue]')) press(b, on); if (on) drawQueue(); wake(); }
@@ -166,5 +185,5 @@
   player.on('state', showState); let late; for (const e of ['track', 'state']) player.on(e, () => { clearTimeout(late); const t = player.current; if (t && player.waiting) late = setTimeout(() => { if (t === player.current && player.waiting) toast(`“${t.title}” is taking a while to start.`); }, 9000); }); player.on('time', () => { showTime(); if (singing && !player.playing) step(); }); player.on('mode', () => { showModes(); awake(); wake(); }); player.on('queue', () => { drawQueue(); showState(); }); player.on('error', ({ message }) => toast(message));
   player.on('end', () => { if (!prefs.get('autoplay') || !player.current) return; const list = player.queue, more = me.similar(player.current, 30).filter(t => !list.some(x => x.id === t.id)).slice(0, 10); more.forEach(t => player.add(t)); });
   me.on(what => { if (what === 'likes') { showHeart(); sync(); } if (what === 'prefs') look(); });
-  AG.now = { artwork, open: openNow, show: on => { show(on, quickly); quickly = false; }, get isOpen() { return open; }, get singing() { return singing; }, lyrics, lyricSheet, videoSheet, queue: showQueue, wake, look, full, sync, start: () => { look(); showTrack(); showState(); showTime(); } };
+  AG.now = { artwork, open: openNow, show: on => { show(on, quickly); quickly = false; }, get isOpen() { return open; }, get singing() { return singing; }, lyrics, goLive, loadLive: live, offsetOf, songFor, wordsFor: async t => { if (!wordsOf(t)) await lookUp(t); return wordsOf(t)?.lines || null; }, lyricSheet, videoSheet, queue: showQueue, wake, look, full, sync, start: () => { look(); showTrack(); showState(); showTime(); } };
 })();

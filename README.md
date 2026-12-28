@@ -26,4 +26,4 @@ Run the local server and open `/manage`. It asks for the password in `.env` (`AF
 
 The Ariana Grande fan index includes song metadata and links to external services. No commercial music or videos are bundled. Catalog references include [the song index](https://en.wikipedia.org/wiki/List_of_songs_recorded_by_Ariana_Grande), [Apple Music](https://music.apple.com/us/artist/ariana-grande/412778295/full-albums) and [the artist's store](https://shop.arianagrande.com/).
 
-DM Sans and Newsreader are distributed under the [SIL Open Font License](OFL.txt).
+DM Sans, Newsreader, Archivo, Bodoni Moda and Instrument Serif are distributed under the [SIL Open Font License](OFL.txt).
