@@ -1,103 +1,77 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="afterglow">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#130f14">
-<meta name="description" content="A music player with full-screen music videos, for your own files.">
+<meta name="theme-color" content="#09090b">
+<meta name="description" content="Afterglow is a music player for the hours after dark: discover, listen, follow the words and make it yours.">
 <title>Afterglow</title>
 <link rel="icon" href="assets/mark.svg">
+<link rel="preconnect" href="https://archive.org" crossorigin>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="assets/dm.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
-<link rel="stylesheet" href="css/studio.css">
+<link rel="stylesheet" href="css/now.css">
 </head>
 <body>
-<div id="stage" aria-hidden="true">
- <div id="ambient"><img alt=""><img alt=""></div>
- <img class="wall" alt=""><img class="wall" alt="">
- <video class="film" playsinline muted disableremoteplayback></video><video class="film" playsinline muted disableremoteplayback></video>
- <div id="shade"></div>
+<a class="skip" href="#view">Skip to the music</a>
+<div id="app">
+ <nav id="side" aria-label="Main">
+  <a class="brand" href="#/" aria-label="Afterglow, home"><img src="assets/mark.svg" alt="">Afterglow</a>
+  <a href="#/" data-nav="home" data-icon="home">Home</a>
+  <a href="#/search" data-nav="search" data-icon="search">Search</a>
+  <a href="#/library" data-nav="library" data-icon="library">Library</a>
+  <a href="#/liked" data-nav="liked" data-icon="heart">Liked songs</a>
+  <div class="side-title"><span>Playlists</span><button class="ico" id="new-list" data-icon="plus" aria-label="New playlist"></button></div>
+  <div id="side-lists"></div>
+  <a href="#/profile" data-nav="profile" data-icon="user">Profile</a>
+  <a href="#/settings" data-nav="settings" data-icon="tune">Make it yours</a>
+ </nav>
+ <header id="top"><button class="ico" id="go-back" data-icon="back" aria-label="Back" hidden></button><a class="brand" href="#/" aria-label="Afterglow, home"><img src="assets/mark.svg" alt=""></a><p id="hello"></p>
+  <div><a class="ico" href="#/search" data-icon="search" aria-label="Search"></a><a class="ico" href="#/settings" data-icon="tune" aria-label="Make it yours"></a><a id="me" href="#/profile" aria-label="Your profile"></a></div></header>
+ <main id="view" tabindex="-1"></main>
+ <footer id="bar" aria-label="Player" hidden>
+  <div class="bar-song"><button id="bar-cover" aria-label="Open the player"><img id="bar-art" class="art" alt=""></button><div class="names"><a id="bar-title" href="#/playing"></a><a id="bar-artist"></a></div><button class="ico" id="bar-heart" data-do="heart" data-icon="heart" aria-label="Add to favorites"></button></div>
+  <div class="bar-deck"><div class="transport"><button class="ico" data-do="shuffle" data-icon="shuffle" aria-label="Shuffle"></button><button class="ico" data-do="prev" data-icon="prev" aria-label="Previous song"></button><button class="ico" id="bar-play" data-do="play" aria-label="Play"></button><button class="ico" data-do="next" data-icon="next" aria-label="Next song"></button><button class="ico" data-do="repeat" data-icon="repeat" aria-label="Repeat"></button></div><div class="bar-time"><span id="elapsed">0:00</span><i id="bar-line"></i><span id="length">0:00</span></div></div>
+  <div class="bar-more"><button class="ico" data-do="lyrics" data-icon="mic" aria-label="Lyrics"></button><button class="ico" data-do="queue" data-icon="queue" aria-label="Queue"></button><button class="ico" id="mute" data-do="mute" aria-label="Mute"></button><input type="range" class="slide" id="volume" min="0" max="100" value="75" aria-label="Volume"><button class="ico" id="bar-expand" data-icon="full" aria-label="Open the player"></button></div>
+  <i class="bar-progress" aria-hidden="true"></i>
+ </footer>
+ <nav id="tabs" aria-label="Main"><a href="#/" data-nav="home" data-icon="home">Home</a><a href="#/search" data-nav="search" data-icon="search">Search</a><a href="#/library" data-nav="library" data-icon="library">Library</a><a href="#/profile" data-nav="profile" data-icon="user">Profile</a></nav>
 </div>
 
-<div id="player">
- <header id="top">
-  <button id="toHome" class="brand"><img src="assets/mark.svg" alt="">Afterglow</button>
-  <div id="modes" role="group" aria-label="What to show"><button data-mode="video">Video</button><button data-mode="canvas">Canvas</button><button data-mode="audio">Audio</button></div>
-  <nav aria-label="Player options">
-   <a href="#/admin">Admin</a>
-   <button id="search" data-icon="search" aria-label="Search library"></button>
-   <button id="scenes" data-icon="image" class="pill"><span>Scenes</span></button>
-   <button id="fit" aria-label="Show the whole video"></button>
-   <button id="focus" data-icon="focus" aria-label="Hide controls"></button>
-   <button id="full" data-icon="full" aria-label="Full screen"></button>
-  </nav>
- </header>
- <main id="scene">
-  <button id="clock"><span id="digits"></span><span id="date"></span></button>
-  <img id="cover" alt="">
-  <section id="verse" hidden aria-label="Lyrics" tabindex="-1"><div id="lines"></div></section>
- </main>
- <p id="caption" aria-hidden="true"><b></b><span></span></p>
-</div>
-
-<div id="pages">
- <section id="discover" aria-label="Artists">
-  <div id="hero">
-   <div class="wrap topLine"><button class="brand" id="home"><img src="assets/mark.svg" alt="">Afterglow</button><div class="row"><a href="#/find/">Find music</a><a href="#/admin">Admin</a><a class="mini" href="#/player">Open player</a></div></div>
-   <div class="wrap headline"><h1 id="question" tabindex="-1"></h1>
-    <label class="findArtist" id="findArtist"><span data-icon="search"></span><input id="artistQuery" type="search" placeholder="Search for an artist" aria-label="Search for an artist"></label>
-    <div id="artistBar" hidden></div>
-   </div>
-  </div>
-  <div class="wrap shelf">
-   <div id="choices"><button class="mini" id="findAll" hidden></button><div class="shelfTitle"><h2 id="artistsHeading">Choose an artist</h2><button class="mini" id="addLibrary">Import music</button></div><div id="artists" class="people"></div>
-    <div id="localHead" class="shelfTitle"><h2>In your player</h2></div><div id="libraryArtists" class="people"></div></div>
-   <div id="artistPage" hidden></div>
-  </div>
- </section>
- <section id="find" hidden aria-label="Find music"><div class="wrap topLine"><button class="brand" id="findHome"><img src="assets/mark.svg" alt="">Afterglow</button><div class="row"><a href="#/admin">Admin</a><a class="mini" href="#/player">Open player</a></div></div><div class="wrap" id="found"></div></section>
- <section id="studio" hidden aria-label="Admin"></section>
-</div>
-
-<section id="queue" class="glass" aria-label="Play queue">
- <div class="row qhead"><h2>Queue</h2><div class="row"><button id="qclear" class="quiet">Clear</button><button id="add" aria-label="Add your own files" data-icon="plus"></button><button id="qclose" aria-label="Close queue" data-icon="x"></button></div></div>
- <ol id="tracklist"></ol>
+<section id="now" aria-label="Now playing" tabindex="-1" inert>
+ <div id="stage" aria-hidden="true"><div id="ambient"><img alt=""><img alt=""></div><img class="wall" alt=""><img class="wall" alt=""><video class="film" playsinline muted disableremoteplayback></video><video class="film" playsinline muted disableremoteplayback></video><div id="shade"></div></div>
+ <canvas id="viz" aria-hidden="true"></canvas>
+ <header class="now-top"><button class="ico" id="now-close" data-icon="down" aria-label="Close the player"></button><p id="now-from"></p><div><button class="ico" id="fit" aria-label="Show the whole video" hidden></button><button class="ico" id="pip" data-icon="pip" aria-label="Picture in picture" hidden></button><button class="ico" id="full" data-icon="full" aria-label="Full screen"></button><button class="ico" data-do="more" data-icon="more" aria-label="Song options"></button></div></header>
+ <div id="scene"><div id="cover" class="now-art"></div>
+  <div id="verse" hidden><div id="lines" role="group" aria-label="Lyrics"></div><div class="verse-foot"><p id="verse-credit"></p><button id="verse-back" hidden>Back to the current line</button><button class="ico" id="verse-tools" data-icon="type" aria-label="Lyrics and timing"></button></div></div></div>
+ <div class="now-deck">
+  <div class="now-song"><div class="names"><h2 id="now-title"></h2><a id="now-artist"></a></div><button class="ico" id="now-heart" data-do="heart" data-icon="heart" aria-label="Add to favorites"></button></div>
+  <div class="now-time"><i id="now-line"></i><span id="now-elapsed">0:00</span><span id="now-left">-0:00</span></div>
+  <div class="transport"><button class="ico" data-do="shuffle" data-icon="shuffle" aria-label="Shuffle"></button><button class="ico" data-do="prev" data-icon="prev" aria-label="Previous song"></button><button class="ico" id="now-play" data-do="play" aria-label="Play"></button><button class="ico" data-do="next" data-icon="next" aria-label="Next song"></button><button class="ico" data-do="repeat" data-icon="repeat" aria-label="Repeat"></button></div>
+  <div class="now-more"><button class="ico" data-do="lyrics" data-icon="mic" aria-label="Lyrics"></button><div id="modes" role="group" aria-label="What to show" hidden><button data-mode="audio">Song</button><button data-mode="video">Video</button><button data-mode="canvas">Canvas</button></div><button class="ico" data-do="queue" data-icon="queue" aria-label="Queue"></button></div>
+ </div>
 </section>
 
-<footer id="bar" class="glass">
- <div id="info" class="row"><button id="artButton" aria-label="Open player"><img id="art" alt=""></button>
-  <div id="detail"><button id="title"></button><button id="artist"></button></div>
-  <button id="heart" data-icon="heart" aria-label="Favorite" aria-pressed="false"></button></div>
- <div id="deck">
-  <div class="transport row">
-   <button id="shuffle" data-icon="shuffle" aria-label="Shuffle"></button><button id="prev" data-icon="prev" aria-label="Previous song"></button>
-   <button id="play" data-icon="play" aria-label="Play"></button>
-   <button id="next" data-icon="next" aria-label="Next song"></button><button id="repeat" data-icon="repeat" aria-label="Repeat"></button>
-  </div>
-  <div id="timeline" class="row"><span id="elapsed">0:00</span><input id="seek" type="range" min="0" value="0" step="0.01" aria-label="Position"><span id="duration">0:00</span></div>
- </div>
- <div id="extras" class="row">
-  <button id="more" data-icon="more" aria-label="Song options"></button><button id="lyrics" data-icon="mic" aria-label="Lyrics"></button><button id="pip" data-icon="pip" aria-label="Picture in picture"></button>
-  <button id="queueToggle" data-icon="queue" aria-label="Queue"></button>
-  <div id="volume" class="row"><button id="sound" data-icon="sound" aria-label="Mute"></button><input type="range" id="vol" value="75" aria-label="Volume"></div>
- </div>
-</footer>
-
-<input id="files" type="file" multiple hidden accept="audio/*,video/*,image/*,.mp3,.wav,.flac,.m4a,.mp4,.webm,.mov,.ogg,.lrc">
-<input id="part" type="file" hidden>
-<dialog id="panel" class="glass" aria-labelledby="heading"><div class="row panelhead"><h2 id="heading"></h2><button id="exit" data-icon="x" aria-label="Close"></button></div><div id="inside"></div></dialog>
-<div role="status" id="toast"></div>
-<noscript>Afterglow needs JavaScript to play your music.</noscript>
+<aside id="queue" aria-label="Queue" inert><header><h2>Queue</h2><button id="queue-clear">Clear</button><button class="ico" id="queue-close" data-icon="x" aria-label="Close queue"></button></header><div class="queue-body"><h3>Playing now</h3><div id="queue-now"></div><h3>Next</h3><div id="queue-list"></div><p id="queue-empty" hidden>Nothing lined up. Similar songs will follow.</p></div></aside>
+<dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+<div id="toast" role="status"></div>
+<noscript>Afterglow needs JavaScript to play music.</noscript>
 <script src="js/catalog.js"></script>
 <script src="js/match.js"></script>
 <script src="js/lyrics.js"></script>
 <script src="js/tags.js"></script>
 <script src="js/library.js"></script>
 <script src="js/afterglow-api.js"></script>
-<script src="js/publish.js"></script>
+<script src="js/quick.js"></script>
+<script src="js/open-catalog.js"></script>
+<script src="js/open-music.js"></script>
 <script src="js/player.js"></script>
-<script src="js/studio.js"></script>
 <script src="js/art.js"></script>
-<script src="js/find.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/listener.js"></script>
+<script src="js/pages.js"></script>
+<script src="js/now.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

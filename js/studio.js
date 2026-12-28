@@ -1,4 +1,4 @@
-// The Admin page: what is in the library, what is still missing, and one editor for every track.
+// The Manage page (manage.html): what is in the library, what is still missing, and one editor for every track.
 // Text that comes from files is only ever set as text, never as markup.
 (() => {
   'use strict';
@@ -356,7 +356,7 @@
 
   const FILTERS = { all: ['All', () => true], video: ['Missing video', t => !t.video], lyrics: ['Missing lyrics', t => !t.lines?.length], hidden: ['Hidden', t => t.hidden] };
 
-  const sections = now => h('nav', { class: 'st-sections', 'aria-label': 'Admin' }, [['home', 'Library', () => openHome(null)], ['os', 'Joelito OS', () => openOs(null)]].map(([k, label, go]) =>
+  const sections = now => h('nav', { class: 'st-sections', 'aria-label': 'Manage' }, [['home', 'Library', () => openHome(null)], ['os', 'Joelito OS', () => openOs(null)]].map(([k, label, go]) =>
     h('button', { 'aria-current': k === now ? 'page' : null, 'data-k': 'go-' + k, onclick: go }, label)));
 
   function openHome(focusId) {
@@ -970,10 +970,11 @@
 
   // ---------- Mount ----------
 
+  const listen = location.protocol === 'file:' ? 'index.html' : './';
   async function mount(element) {
     if (root) unmount();
     root = h('div', { class: 'studio' },
-      h('header', { class: 'st-top' }, h('a', { class: 'st-brand', href: '#/' }, h('img', { src: 'assets/mark.svg', alt: '' }), 'Afterglow'), h('span', { class: 'st-badge' }, 'Admin'), h('a', { class: 'st-btn', href: '#/player' }, 'Open player')),
+      h('header', { class: 'st-top' }, h('a', { class: 'st-brand', href: listen }, h('img', { src: 'assets/mark.svg', alt: '' }), 'Afterglow'), h('span', { class: 'st-badge' }, 'Manage'), h('a', { class: 'st-btn', href: listen }, 'Back to Afterglow')),
       h('div', { class: 'st-view' }), h('div', { class: 'st-toast', role: 'status' }), h('div', { class: 'st-veil', 'aria-hidden': 'true' }));
     const here = root; element.replaceChildren(root); life = new AbortController();
     if (!lib()) { root.querySelector('.st-view').append(h('p', { class: 'st-hint' }, 'The library could not be loaded.')); return; }
@@ -983,7 +984,7 @@
     if (draft) openEditor(null, true); else if (track) openEditor(track); else if (place === 'os') openOs(); else openHome();
     if (problem) say(failed(problem), { error: true });
   }
-  // Opens one track in the editor, now or as soon as Admin is shown. Never replaces unsaved changes.
+  // Opens one track in the editor, now or as soon as this page is shown. Never replaces unsaved changes.
   function edit(id) {
     if (!root || !page) { asked = id; return; }
     const track = mine().find(t => t.id === id); if (track && !dirty(draft) && !draft?.busy) { endDraft(); openEditor(track); }

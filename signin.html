@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#09090b">
+<title>Sign in · Afterglow</title>
+<link rel="icon" href="/assets/mark.svg">
+<style>
+@font-face{font-family:DM;src:url(/assets/400Regular.ttf);font-display:swap}
+@font-face{font-family:DM;font-weight:700;src:url(/assets/700Bold.ttf);font-display:swap}
+*{box-sizing:border-box}
+:root{color-scheme:dark;background:#09090b}
+body{margin:0;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);color:#f8f7f5;font:16px/1.5 DM,system-ui,sans-serif}
+.view{background:url(/assets/0.webp) 78% 60%/cover;-webkit-mask-image:linear-gradient(90deg,#0000,#000 42%);mask-image:linear-gradient(90deg,#0000,#000 42%)}
+main{display:flex;flex-direction:column;padding:clamp(24px,5vh,48px) clamp(24px,6vw,96px)}
+.brand{display:flex;align-items:center;gap:9px;align-self:flex-start;min-height:44px;color:inherit;font-weight:700;font-size:20px;letter-spacing:-.04em;text-decoration:none}
+.brand img{width:30px;height:30px}
+form{width:100%;max-width:360px;margin:auto 0}
+h1{margin:0 0 8px;font-size:32px;line-height:1.15;letter-spacing:-.04em}
+p{margin:0;color:#a1a1aa;text-wrap:pretty}
+label{display:block;margin:32px 0 8px;font-size:14px;font-weight:700}
+input{width:100%;height:52px;padding:0 16px;border:1px solid #ffffff2e;border-radius:12px;background:#141416;color:inherit;font:inherit}
+input[aria-invalid=true]{border-color:#ee829c}
+#problem{min-height:24px;margin:8px 0;color:#ff9fb3;font-size:14px}
+button{width:100%;height:52px;border:0;border-radius:12px;background:#f8f7f5;color:#141416;font:inherit;font-weight:700;cursor:pointer;transition:background .2s}
+button:hover{background:#ffac87}button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:2px solid #ffac87;outline-offset:2px}
+@media(max-width:760px){body{display:block}main{min-height:100dvh}.view{position:fixed;inset:0 0 auto;height:42vh;z-index:-1;opacity:.55;-webkit-mask-image:linear-gradient(#000,#0000);mask-image:linear-gradient(#000,#0000)}form{max-width:none;margin:auto 0 8vh}}
+</style>
+</head>
+<body>
+<main>
+ <a class="brand" href="/"><img src="/assets/mark.svg" alt="">Afterglow</a>
+ <form id="form">
+  <h1>Manage your library</h1>
+  <p id="hint">Only you can open this page.</p>
+  <label for="password" id="name">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required autofocus aria-describedby="problem">
+  <p id="problem" role="alert"></p>
+  <button id="go">Sign in</button>
+ </form>
+</main>
+<div class="view" aria-hidden="true"></div>
+<noscript>Signing in needs JavaScript.</noscript>
+<script>
+const $ = id => document.getElementById(id), field = $('password');
+fetch('/api/session').then(r => r.json()).then(s => { if (s.kind !== 'code') return; $('name').textContent = 'Sign-in code'; $('hint').textContent = 'The code is in the Afterglow window that opened when you started it.'; field.type = 'text'; field.autocomplete = 'off'; field.spellcheck = false; }).catch(() => {});
+$('form').onsubmit = async event => {
+  event.preventDefault(); $('go').disabled = true; $('problem').textContent = '';
+  let problem; try { const r = await fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Afterglow': '1' }, body: JSON.stringify({ password: field.value }) }); if (r.ok) return location.reload(); problem = (await r.json()).error; }
+  catch { problem = 'Afterglow is not running. Start it again, then try once more.'; }
+  $('go').disabled = false; $('problem').textContent = problem; field.setAttribute('aria-invalid', 'true'); field.select();
+};
+field.oninput = () => { field.removeAttribute('aria-invalid'); $('problem').textContent = ''; };
+</script>
+</body>
+</html>

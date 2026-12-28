@@ -2,21 +2,25 @@ const test = require('node:test'), assert = require('node:assert/strict'), http 
 const make = require('./make.cjs');
 const port = Number(process.env.AFTERGLOW_TEST_PORT || 3110), base = `http://127.0.0.1:${port}`, root = path.join(__dirname, '..');
 const work = fs.mkdtempSync(path.join(process.env.AFTERGLOW_TEST_DIR || os.tmpdir(), 'afterglow-')), media = path.join(work, 'media'), watched = path.join(work, 'watched'), whole = path.join(work, 'whole'), outside = path.join(work, 'outside');
-let child;
-function start() {
-  child = spawn(process.execPath, [path.join(root, 'server.cjs')], { env: { ...process.env, AFTERGLOW_PORT: String(port), AFTERGLOW_MEDIA: media, AFTERGLOW_MAX_MB: '2' }, stdio: ['ignore', 'pipe', 'pipe'] });
-  return new Promise((resolve, reject) => { let said = ''; child.stdout.on('data', d => /ready/.test(said += d) && resolve()); child.stderr.on('data', d => { said += d; }); child.once('exit', () => reject(new Error(said))); });
+const PASSWORD = 'correct horse battery'; let child, session = '';
+async function start(password = PASSWORD) { const said = await open(password); session = password ? await signIn(password) : ''; return said; }
+function open(password) {
+  child = spawn(process.execPath, [path.join(root, 'server.cjs')], { env: { ...process.env, AFTERGLOW_PORT: String(port), AFTERGLOW_MEDIA: media, AFTERGLOW_MAX_MB: '2', AFTERGLOW_ADMIN_PASSWORD: password }, stdio: ['ignore', 'pipe', 'pipe'] });
+  return new Promise((resolve, reject) => { let said = ''; child.stdout.on('data', d => /ready[\s\S]*Ctrl/.test(said += d) && resolve(said)); child.stderr.on('data', d => { said += d; }); child.once('exit', () => reject(new Error(said))); });
 }
 const stop = () => new Promise(resolve => { child.once('exit', resolve); child.kill(); });
 // fetch() hides some headers, so requests are made by hand.
 const call = (method, target, { body, headers = {}, json = true } = {}) => new Promise((resolve, reject) => {
-  const req = http.request({ host: '127.0.0.1', port, method, path: target, headers: { ...(method !== 'GET' && method !== 'HEAD' && { 'X-Afterglow': '1' }), ...(body && json && !Buffer.isBuffer(body) && { 'Content-Type': 'application/json' }), ...headers } }, res => {
+  const req = http.request({ host: '127.0.0.1', port, method, path: target, headers: { ...(method !== 'GET' && method !== 'HEAD' && { 'X-Afterglow': '1' }), ...(session && { Cookie: session }), ...(body && json && !Buffer.isBuffer(body) && { 'Content-Type': 'application/json' }), ...headers } }, res => {
     const chunks = []; res.on('data', c => chunks.push(c)); res.on('end', () => { const raw = Buffer.concat(chunks); let data = null; try { data = JSON.parse(raw); } catch { /* not JSON */ } resolve({ status: res.statusCode, headers: res.headers, raw, data }); });
   });
   const bytes = body && !Buffer.isBuffer(body) && json ? JSON.stringify(body) : body;
   if (bytes && !headers['Transfer-Encoding']) req.setHeader('Content-Length', Buffer.byteLength(bytes));
   req.on('error', reject); req.end(bytes);
 });
+const cookieOf = r => (r.headers['set-cookie'] || [''])[0].split(';')[0];
+const signIn = async password => cookieOf(await call('POST', '/api/session', { body: { password } }));
+const signedOut = { Cookie: '' };
 const upload = async (name, bytes) => (await call('POST', '/api/uploads?name=' + encodeURIComponent(name), { body: bytes })).data?.upload;
 const add = async (facts, parts) => { const ready = {}; for (const [k, [name, bytes]] of Object.entries(parts)) ready[k] = { upload: await upload(name, bytes) }; return call('POST', '/api/tracks', { body: { ...facts, parts: ready } }); };
 const tracks = async () => (await call('GET', '/api/library')).data.tracks;
@@ -30,7 +34,7 @@ test.after(async () => { await stop(); fs.rmSync(work, { recursive: true, force:
 test('serves the app and nothing else', async () => {
   for (const [p, type] of [['/', 'text/html'], ['/index.html', 'text/html'], ['/js/match.js', 'text/javascript'], ['/css/app.css', 'text/css'], ['/assets/0.mp3', 'audio/mpeg']]) { const r = await call('GET', p); assert.equal(r.status, 200, p); assert.ok(r.headers['content-type'].startsWith(type)); assert.equal(r.headers['x-content-type-options'], 'nosniff'); }
   for (const p of ['/server.cjs', '/.git/config', '/README.md', '/docs/ARCHITECTURE.md', '/test/make.cjs', '/js/../server.cjs', '/js/%2e%2e/server.cjs', '/js/..%2fserver.cjs', '/assets/..%5c..%5cserver.cjs', '/media/library.json', '/js/', '/js/none.js', '//evil.example/x', '/%00', '/assets/0.mp3::$DATA']) assert.equal((await call('GET', p)).status, 404, p);
-  assert.equal((await call('GET', '/admin')).headers.location, base + '/#admin'); assert.equal((await call('GET', '/player')).headers.location, base + '/#player');
+  assert.equal((await call('GET', '/admin')).headers.location, base + '/manage'); assert.equal((await call('GET', '/player')).headers.location, base + '/#/playing');
   assert.equal((await call('GET', '/', { headers: { Host: `localhost:${port}` } })).headers.location, base + '/');
   assert.equal((await call('GET', '/', { headers: { Host: 'evil.example' } })).status, 403); assert.equal((await call('GET', '/api/library', { headers: { Host: `evil.example:${port}` } })).status, 403);
   assert.equal((await call('POST', '/')).status, 405);
@@ -138,4 +142,46 @@ test('files dropped into media/ are found, and everything survives a restart', a
 test('a stopped upload leaves nothing behind', async () => {
   await new Promise(resolve => { const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/api/uploads?name=a.mp3', headers: { 'X-Afterglow': '1', 'Content-Length': 500000 } }); req.on('error', () => {}); req.on('close', resolve); req.write(Buffer.alloc(1000)); setTimeout(() => req.destroy(), 150); });
   await new Promise(next => setTimeout(next, 200)); const left = fs.readdirSync(path.join(media, '.uploads')).length; assert.ok(left <= 0, `${left} left`); assert.equal((await call('GET', '/api/library')).status, 200);
+});
+
+// ---------- The private side ----------
+test('without a sign-in nothing can be changed or looked into', async () => {
+  const before = snapshot(media).filter(f => f[0] !== 'library.json'), id = (await tracks())[0].id;
+  for (const [m, p, body] of [['POST', '/api/tracks', { title: 'x' }], ['POST', '/api/tracks', { id, title: 'x' }], ['DELETE', '/api/tracks/' + id], ['POST', '/api/uploads?name=a.mp3', Buffer.from('hi')], ['POST', '/api/scan', {}], ['GET', '/api/folders'], ['PUT', '/api/folders', { folders: [] }], ['GET', '/api/publish'], ['PUT', '/api/publish/folder', { path: work }], ['POST', '/api/publish', {}], ['GET', '/api/publish/cover/one.webp']])
+    for (const headers of [signedOut, { Cookie: `afterglow_manage_${port}=` }, { Cookie: `afterglow_manage_${port}=${'A'.repeat(43)}` }]) assert.equal((await call(m, p, { body, headers })).status, 401, m + p);
+  assert.deepEqual(snapshot(media).filter(f => f[0] !== 'library.json'), before); assert.ok((await tracks()).some(t => t.id === id && t.title !== 'x'));
+});
+
+test('the page and its scripts are served only after a sign-in', async () => {
+  for (const p of ['/manage', '/manage.html']) { const no = await call('GET', p, { headers: signedOut }), yes = await call('GET', p); assert.equal(no.status, 401); assert.match(String(no.raw), /Sign in/); assert.ok(!/studio/.test(no.raw)); assert.equal(no.headers['cache-control'], 'no-store'); assert.equal(yes.status, 200); assert.match(String(yes.raw), /noindex/); assert.equal(yes.headers['cache-control'], 'no-store'); }
+  for (const p of ['/js/studio.js', '/js/manage.js', '/js/publish.js', '/css/manage.css', '/css/studio.css']) { assert.equal((await call('GET', p, { headers: signedOut })).status, 401, p); assert.equal((await call('GET', p)).status, 200, p); }
+  for (const p of ['/JS/studio.js', '/js/STUDIO.js', '/js/Publish.js', '/css/Studio.css', '/Manage.html', '/js/%73tudio.js', '/signin.html', '/.env']) assert.notEqual((await call('GET', p, { headers: signedOut })).status, 200, p);
+  for (const p of ['/', '/js/library.js', '/js/player.js']) assert.equal((await call('GET', p, { headers: signedOut })).status, 200, p);
+});
+
+test('a listener hears the music and sees no private facts', async () => {
+  const mine = (await add({ title: 'Quiet', artist: 'Me', show: true, rights: true, published: { id: 'quiet' }, lines: [{ time: 1, text: 'a' }] }, { audio: ['C-Private Name.wav', make.wav({ seed: 401 })] })).data, hidden = (await add({ title: 'Secret', artist: 'Me', hidden: true }, { audio: ['s.wav', make.wav({ seed: 402 })] })).data;
+  const r = await call('GET', '/api/library', { headers: signedOut }), quiet = r.data.tracks.find(t => t.id === mine.id); assert.equal(r.data.app, 'afterglow');
+  assert.deepEqual([quiet.title, quiet.artist, quiet.audio, quiet.lines.length], ['Quiet', 'Me', mine.audio, 1]); assert.ok(!r.data.tracks.some(t => t.id === hidden.id));
+  for (const t of r.data.tracks) for (const k of ['files', 'published', 'rights', 'show', 'hidden', 'effect', 'parts']) assert.ok(!(k in t), k); assert.ok(!String(r.raw).includes('Private Name') && !String(r.raw).includes(mine.files.audio.hash));
+  assert.equal((await call('GET', `/api/media/${mine.id}/audio`, { headers: signedOut })).status, 200); assert.equal((await call('GET', `/api/media/${hidden.id}/audio`, { headers: signedOut })).status, 404); assert.equal((await call('GET', `/api/media/${hidden.id}/audio`)).status, 200);
+});
+
+test('signing in, signing out and other websites', async () => {
+  const r = await call('POST', '/api/session', { body: { password: PASSWORD }, headers: signedOut }), set = r.headers['set-cookie'][0], other = cookieOf(r);
+  assert.equal(r.status, 200); for (const flag of [/; HttpOnly/, /; SameSite=Strict/, /; Path=\//, /; Max-Age=43200/, /=[\w-]{43};/]) assert.match(set, flag); assert.notEqual(other, session); assert.ok(!String(r.raw).includes(other.split('=')[1]));
+  assert.equal((await call('GET', '/api/session', { headers: { Cookie: other } })).data.signedIn, true); assert.equal((await call('GET', '/api/session', { headers: signedOut })).data.signedIn, false);
+  for (const headers of [{ Origin: 'https://evil.example' }, { 'Sec-Fetch-Site': 'cross-site' }, { 'X-Afterglow': '' }]) for (const m of ['POST', 'DELETE']) assert.equal((await call(m, '/api/session', { body: { password: PASSWORD }, headers })).status, 403);
+  const out = await call('DELETE', '/api/session', { headers: { Cookie: other } }); assert.match(out.headers['set-cookie'][0], /=; .*Max-Age=0/); assert.equal((await call('GET', '/api/folders', { headers: { Cookie: other } })).status, 401); assert.equal((await call('GET', '/api/folders')).status, 200, 'the other session stays');
+});
+
+test('wrong passwords are refused, and after five there is a pause', async () => {
+  for (const password of [PASSWORD + 'x', '', null, 5, 'x'.repeat(5000)]) { const r = await call('POST', '/api/session', { body: { password }, headers: signedOut }); assert.equal(r.status, 401); assert.equal(r.headers['set-cookie'], undefined); }
+  const r = await call('POST', '/api/session', { body: { password: PASSWORD }, headers: signedOut }); assert.equal(r.status, 429); assert.ok(+r.headers['retry-after'] > 0 && +r.headers['retry-after'] <= 60); assert.equal((await call('GET', '/api/folders')).status, 200, 'who is signed in stays signed in');
+});
+
+test('without a password of your own there is a new code each time', async () => {
+  const codeOf = said => /code for Manage: ([A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})/.exec(said)[1]; await stop(); const first = codeOf(await start('')); await stop(); const second = codeOf(await start('')); assert.notEqual(first, second);
+  assert.equal((await call('GET', '/api/folders')).status, 401); assert.equal((await call('POST', '/api/session', { body: { password: first } })).status, 401);
+  assert.match(await signIn(second.toLowerCase().replaceAll('-', ' ')), /=[\w-]{43}$/);
 });
