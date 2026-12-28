@@ -1,6 +1,6 @@
 # Afterglow
 
-A browser music player with an artist picker, full-screen video, timed lyrics and a local music library. Includes five original instrumental demos and a music video for Midnight Drive.
+A browser music player with artist pages, full-screen music videos, timed lyrics and your own local library. It comes with five original instrumental demos and a music video for Midnight Drive.
 
 ## Run it
 
@@ -8,9 +8,20 @@ Open `index.html` in Chrome or Edge, or run `node server.cjs` and visit [the loc
 
 ## Add music
 
-Choose **Admin** to add an audio file, cover art, artist photo and optional video. To import several files at once, choose an artist and select **Add your files**.
+Choose **Admin**, then drop songs, music videos, canvas loops, covers, artist photos and `.lrc` lyrics anywhere on the page. Afterglow reads the tags, matches each video with its song and works out the timing between them. **Edit track** changes everything by hand.
 
-The standalone app saves media in the current browser profile. The local admin view is available to anyone using that profile. Clearing site data removes imports. Keep a separate backup of your originals.
+- **With the local server** files are kept in `media/` next to the app, which Git ignores. You can also list folders to scan. Files in those folders are read where they are and never changed.
+- **Without the server** files are kept in the current browser profile. Clearing site data removes them, so keep your originals.
+
+The Collection list in Admin shows which of the five starting songs still need a song or video file. No commercial recordings come with Afterglow.
+
+## Watch and listen
+
+**Video** fills the screen with the music video, **Canvas** plays a short silent loop and **Audio** shows the artwork over a scene. One source makes sound at a time and the picture follows it. Lyrics come from `.lrc` files, with word timing where the file has it.
+
+## Develop
+
+`docs/ARCHITECTURE.md` explains the parts. `node --test` runs the tests. `js/player.js`, `library.js`, `match.js`, `tags.js` and `lyrics.js` are also used by [my portfolio](https://github.com/123jols/portfolio); run `node scripts/sync-afterglow.mjs` there after changing them.
 
 ## Catalog
 
