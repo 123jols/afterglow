@@ -42,3 +42,11 @@ test('when only a live version is listed, the original is asked for once elsewhe
   reply = url => /country=US/.test(url) ? answer([], 429) : answer([row(5, 'other (live)', 'Ariana Grande')]); assert.equal((await Q.search('other ariana grande')).results.length, 1);
 });
 test('rows keep Apple\'s own fields, best first, and are remembered', async () => { reply = () => answer([row(1, 'golden hour (remix)'), row(2, 'golden hour'), head]); const l = await Q.rows('golden hour'); assert.deepEqual(l.map(r => r.trackId || 'album'), [2, 1, 'album']); assert.ok(Q.hasRows('Golden  Hour')); await Q.rows('golden hour'); assert.equal(asked.length, 1); });
+test('when Apple cannot be reached or is slow, the server answers instead', async () => {
+  const songs = { results: [{ id: 'mb-1', title: 'Wet the Bed', artist: 'Chris Brown', featuredArtists: ['Ludacris'], album: 'F.A.M.E.', durationMs: 266000, artwork: 'https://coverartarchive.org/x', appleMusicUrl: 'https://music.apple.com/ph/album/x/422045097?i=422045131&uo=4' }, { id: 'itunes:9', title: 'Wet the Bed', artist: 'Someone' }, { id: 'mb-2', title: 'No Address', artist: 'X' }] };
+  let calls = 0; AG.discover = { searchMusic: async (q, o) => { calls++; assert.equal(o.limit, 25); return songs; } };
+  reply = () => answer([], 503); let r = (await Q.search('wet the bed chris brown')).results; assert.deepEqual([r[0].id, r[0].title, r[0].apple.album], ['itunes:422045131', 'Wet the Bed (feat. Ludacris)', 422045097]); assert.ok(!r.some(x => x.title === 'No Address'));
+  Q.reset(); Q.use({ patience: 10 }); reply = () => new Promise(() => {}); r = (await Q.search('wet the bed chris brown')).results; assert.equal(r[0].id, 'itunes:422045131'); assert.equal(calls, 2);
+  Q.reset(); Q.use({ patience: 4000 }); reply = () => answer([row(1, 'golden hour')]); assert.equal((await Q.search('golden hour')).results.length, 1); assert.equal(calls, 2); // not asked when Apple answers
+  Q.reset(); reply = () => answer([], 503); AG.discover.searchMusic = async () => { throw new Error('down'); }; await assert.rejects(Q.search('x y'), { code: 'unreachable' });
+});
