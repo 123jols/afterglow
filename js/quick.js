@@ -41,7 +41,7 @@
   async function apple(path, params, signal) {
     const url = `https://itunes.apple.com/${path}?${new URLSearchParams(params)}`;
     for (let attempt = 0; ; attempt++) {
-      await turn('apple', signal); let res, wait = null; const stop = new AbortController(), quit = () => stop.abort(), timer = setTimeout(quit, 8000); signal.addEventListener('abort', quit, { once: true });
+      await turn('apple', signal); let res, wait = null; const stop = new AbortController(), quit = () => stop.abort(), timer = setTimeout(quit, [3500, 5000, 8000][attempt]); signal.addEventListener('abort', quit, { once: true });
       try { res = await settings.fetch(url, { signal: stop.signal, credentials: 'omit', referrerPolicy: 'no-referrer' }); if (res.ok) return ((await res.json()).results || []).filter(Boolean); wait = Number(res.headers?.get?.('retry-after')) || null; }
       catch { if (signal.aborted) throw cancelled(); }
       finally { clearTimeout(timer); signal.removeEventListener('abort', quit); }
@@ -83,9 +83,23 @@
   }
 
   // ---------- Search ----------
+  // The catalog of a country sometimes lists only a live version or a remix. Then the larger one is asked once for the original.
+  const clean = s => !s.versions.some(v => v !== 'remaster');
+  async function find(q, country, s) {
+    const rows = await apple('search', { term: q, media: 'music', entity: 'song,album', limit: 50, country }, s), songs = rows.filter(isSong), key = fold(q); let all = songs; const top = rank(songs.map(songOf), q)[0];
+    if (top && !clean(top) && !VERSIONS.some(([, re]) => re.test(key)) && key.includes(base(top.title)) && !songs.map(songOf).some(x => clean(x) && base(x.title) === base(top.title) && sameArtist(x.artist, top.artist))) {
+      try { const more = (await apple('search', { term: q, media: 'music', entity: 'song', limit: 25, country: country === 'US' ? 'GB' : 'US' }, s)).filter(isSong).filter(r => { const x = songOf(r); return clean(x) && base(x.title) === base(top.title) && sameArtist(x.artist, top.artist); }); all = [...more, ...songs]; } catch (error) { if (error.code === 'cancelled') throw error; /* the first answer is still useful */ }
+    }
+    const raw = new Map(all.map(r => ['itunes:' + r.trackId, r])); return { songs: rank(all.map(songOf), q), raw, albums: rows.filter(isAlbum) };
+  }
+  // The same search as rows of Apple, best first, for a page that reads them itself. `shape` runs once and its result is kept.
+  const rowsKey = (q, country) => `r:${country}:${fold(q) || q}`, tidy = q => String(q ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const rows = async (query, { signal, shape = x => x, onRenew, country = settings.country } = {}) => { const q = tidy(query); if (!q) return []; return (await cached(rowsKey(q, country), signal, async s => { const f = await find(q, country, s); return shape([...f.songs.map(x => f.raw.get(x.id)), ...f.albums]); }, onRenew)).value; };
+  const hasRows = (query, country = settings.country) => !!kept(rowsKey(tidy(query), country));
+
   async function search(query, { signal, country = settings.country, onRenew } = {}) {
     const q = String(query ?? '').replace(/\s+/g, ' ').trim().slice(0, 120); if (!q) return { query: q, results: [], albums: [], cached: false };
-    const work = async s => { const rows = await apple('search', { term: q, media: 'music', entity: 'song,album', limit: 50, country }, s); return { results: rank(rows.filter(isSong).map(songOf), q), albums: rows.filter(isAlbum).map(albumOf).slice(0, 12) }; };
+    const work = async s => { const f = await find(q, country, s); return { results: f.songs, albums: f.albums.map(albumOf).slice(0, 12) }; };
     const r = await cached(`s:${country}:${fold(q) || q}`, signal, work, onRenew && (v => onRenew({ query: q, ...v, cached: false }))); return { query: q, ...r.value, cached: r.cached };
   }
   // The music database adds its ids and what Apple does not list. The order on screen never changes while somebody reads it.
@@ -168,6 +182,6 @@
   const warm = want => { const l = line('apple'); if (l.tokens >= 3 && l.closed < settings.now()) album(want, { enrich: false }).catch(() => {}); };
   function forget() { memory.clear(); const d = disk(); if (d) for (const k of Object.keys(d)) if (k.startsWith(PREFIX)) d.removeItem(k); }
 
-  AG.quick = { search, createSearch, suggest, album, artist, ask, has, warm, forget, merge, sameSong, use: changes => Object.assign(settings, changes), reset: () => { memory.clear(); lines.clear(); running.clear(); } };
+  AG.quick = { search, createSearch, suggest, album, artist, ask, has, warm, forget, merge, sameSong, use: changes => Object.assign(settings, changes), reset: () => { memory.clear(); lines.clear(); running.clear(); }, rows, hasRows };
   if (typeof module !== 'undefined') module.exports = AG.quick;
 })(typeof window !== 'undefined' ? window : globalThis);

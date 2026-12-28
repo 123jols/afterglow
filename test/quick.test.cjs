@@ -35,3 +35,10 @@ test('an album has its track list first and the label later', async () => {
   let more; const a = await Q.album({ album: 'An Album', artist: 'JVKE', apple: { album: 70 } }, { onMore: v => { more = v; } }); assert.deepEqual(a.tracks.map(t => t.title), ['First', 'Second']); assert.equal(a.label, null); await tick(5); assert.equal(more.label, 'AWAL'); assert.equal(more.tracks[0].recordingId, 'r1');
 });
 test('suggestions come from the library and from earlier searches', async () => { await Q.search('golden hour'); const l = Q.suggest('gol', [{ title: 'Gold', artist: 'Someone' }, { title: 'Goldfish', artist: 'X', hidden: true }]); assert.deepEqual(l.map(x => x.text), ['Gold', 'golden hour']); });
+test('when only a live version is listed, the original is asked for once elsewhere and goes first', async () => {
+  const live = row(1, '7 rings (live from the tour)', 'Ariana Grande'); reply = url => answer(/country=US/.test(url) ? [row(2, '7 rings', 'Ariana Grande'), row(3, '7 Rings (Originally Performed by Ariana Grande) [Karaoke]', 'EdKara')] : [live]);
+  const { results } = await Q.search('7 rings ariana grande'); assert.deepEqual(results.map(r => r.id), ['itunes:2', 'itunes:1']); assert.equal(asked.length, 2);
+  await Q.search('7 rings live ariana grande'); assert.equal(asked.length, 3); // asked for on purpose: one request
+  reply = url => /country=US/.test(url) ? answer([], 429) : answer([row(5, 'other (live)', 'Ariana Grande')]); assert.equal((await Q.search('other ariana grande')).results.length, 1);
+});
+test('rows keep Apple\'s own fields, best first, and are remembered', async () => { reply = () => answer([row(1, 'golden hour (remix)'), row(2, 'golden hour'), head]); const l = await Q.rows('golden hour'); assert.deepEqual(l.map(r => r.trackId || 'album'), [2, 1, 'album']); assert.ok(Q.hasRows('Golden  Hour')); await Q.rows('golden hour'); assert.equal(asked.length, 1); });
