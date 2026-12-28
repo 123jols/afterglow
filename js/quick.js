@@ -22,7 +22,7 @@
 
   // ---------- One line per provider: spacing, waiting after "too busy", and one request for the same question ----------
   // Apple allows about 20 requests a minute. Up to `burst` go out at once, then one every `every` milliseconds.
-  const LINES = { apple: { every: 3000, burst: 6 } }, lines = new Map(), running = new Map();
+  const LINES = { apple: { every: 3000, burst: 8 } }, lines = new Map(), running = new Map();
   function line(name) { if (!lines.has(name)) lines.set(name, { tokens: LINES[name].burst, at: settings.now(), closed: 0 }); return lines.get(name); }
   async function turn(name, signal) {
     const l = line(name), { every, burst } = LINES[name];
@@ -162,10 +162,12 @@
     if (enrich && onMore && AG.discover?.getArtistDetails) AG.discover.getArtistDetails(r.value.name, { signal }).then(m => { if (!signal?.aborted && m.artist && fold(m.artist.name) === fold(r.value.name)) onMore({ ...r.value, ...{ artistId: m.artist.id, genres: m.artist.genres, biography: m.artist.biography, photo: m.artist.photo, area: m.artist.area, activeFrom: m.artist.activeFrom, relatedArtists: m.relatedArtists || [] } }); }).catch(() => {});
     return { ...r.value, cached: r.cached };
   }
+  // For apps with their own shape: the same kept answers, spacing and breaks. `shape` turns Apple's rows into what is kept.
+  const ask = (path, params, { signal, shape = rows => rows, onRenew } = {}) => cached(`r:${path}?${new URLSearchParams(params)}`, signal, async s => shape(await apple(path, params, s)), onRenew).then(r => r.value), has = (path, params) => !!kept(`r:${path}?${new URLSearchParams(params)}`);
   // Loads what will probably be opened next, only when there is room in the line.
   const warm = want => { const l = line('apple'); if (l.tokens >= 3 && l.closed < settings.now()) album(want, { enrich: false }).catch(() => {}); };
   function forget() { memory.clear(); const d = disk(); if (d) for (const k of Object.keys(d)) if (k.startsWith(PREFIX)) d.removeItem(k); }
 
-  AG.quick = { search, createSearch, suggest, album, artist, warm, forget, merge, sameSong, use: changes => Object.assign(settings, changes), reset: () => { memory.clear(); lines.clear(); running.clear(); } };
+  AG.quick = { search, createSearch, suggest, album, artist, ask, has, warm, forget, merge, sameSong, use: changes => Object.assign(settings, changes), reset: () => { memory.clear(); lines.clear(); running.clear(); } };
   if (typeof module !== 'undefined') module.exports = AG.quick;
 })(typeof window !== 'undefined' ? window : globalThis);
