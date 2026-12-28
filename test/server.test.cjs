@@ -35,7 +35,8 @@ test('serves the app and nothing else', async () => {
   for (const [p, type] of [['/', 'text/html'], ['/index.html', 'text/html'], ['/js/match.js', 'text/javascript'], ['/css/app.css', 'text/css'], ['/assets/0.mp3', 'audio/mpeg']]) { const r = await call('GET', p); assert.equal(r.status, 200, p); assert.ok(r.headers['content-type'].startsWith(type)); assert.equal(r.headers['x-content-type-options'], 'nosniff'); }
   for (const p of ['/server.cjs', '/.git/config', '/README.md', '/docs/ARCHITECTURE.md', '/test/make.cjs', '/js/../server.cjs', '/js/%2e%2e/server.cjs', '/js/..%2fserver.cjs', '/assets/..%5c..%5cserver.cjs', '/media/library.json', '/js/', '/js/none.js', '//evil.example/x', '/%00', '/assets/0.mp3::$DATA']) assert.equal((await call('GET', p)).status, 404, p);
   assert.equal((await call('GET', '/admin')).headers.location, base + '/manage'); assert.equal((await call('GET', '/player')).headers.location, base + '/#/playing');
-  assert.equal((await call('GET', '/', { headers: { Host: `localhost:${port}` } })).headers.location, base + '/');
+  assert.equal((await call('GET', '/', { headers: { Host: `localhost:${port}` } })).status, 200); // listeners only
+  for (const p of ['/admin', '/manage', '/manage.html']) assert.equal((await call('GET', p, { headers: { Host: `localhost:${port}` } })).headers.location, base + '/manage');
   assert.equal((await call('GET', '/', { headers: { Host: 'evil.example' } })).status, 403); assert.equal((await call('GET', '/api/library', { headers: { Host: `evil.example:${port}` } })).status, 403);
   assert.equal((await call('POST', '/')).status, 405);
 });

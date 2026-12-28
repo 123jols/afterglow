@@ -407,7 +407,7 @@ async function answer(req, res, where) {
   const { pathname } = where, reading = req.method === 'GET' || req.method === 'HEAD', site = req.headers['sec-fetch-site'];
   // Another website open in the same browser must not read or change anything here.
   if (site && site !== 'same-origin' && !(reading && site === 'none')) throw new Problem(403, 'Not allowed from another site.');
-  if (req.headers.origin && req.headers.origin !== url) throw new Problem(403, 'Not allowed from another site.');
+  if (req.headers.origin && req.headers.origin !== url && !(req.headers.origin === `http://localhost:${port}` && req.headers.host === 'localhost:' + port)) throw new Problem(403, 'Not allowed from another site.');
   if (!reading && req.headers['x-afterglow'] !== '1') throw new Problem(403, 'Not allowed.');
   if (pathname.startsWith('/api/discover/')) return discover.handle(req, res, pathname.slice(14));
   const route = req.method.replace('HEAD', 'GET') + ' ' + pathname.slice(5), owner = signedIn(req), file = /^GET media\/([\w-]{1,80})\/(audio|video|canvas|art|profile)$/.exec(route), one = /^DELETE tracks\/([\w-]{1,80})$/.exec(route);
@@ -444,8 +444,10 @@ const server = http.createServer((req, res) => {
   if (!['127.0.0.1:' + port, 'localhost:' + port].includes(host)) { reply(res, 403); return; }
   let where; try { where = new URL(req.url, url); } catch { reply(res, 400); return; }
   const { pathname } = where, api = pathname.startsWith('/api/');
-  if (!reading && (!api || host !== '127.0.0.1:' + port)) { reply(res, api ? 403 : 405, undefined, { Connection: 'close' }); return; }
-  if (host !== '127.0.0.1:' + port || pathname === '/admin' || pathname === '/player') {
+  // YouTube's player refuses label videos on a bare number address, so listeners may also use localhost. Managing music stays on 127.0.0.1.
+  const home = host === '127.0.0.1:' + port, asking = pathname.startsWith('/api/discover/'), managing = PRIVATE.has((pathname === '/manage' ? '/manage.html' : pathname).toLowerCase()) || pathname === '/api/session';
+  if (!reading && (!api || (!home && !asking))) { reply(res, api ? 403 : 405, undefined, { Connection: 'close' }); return; }
+  if ((!home && managing) || pathname === '/admin' || pathname === '/player') {
     reply(res, 302, undefined, { Location: url + '/' + (['/admin', '/manage', '/manage.html'].includes(pathname) ? 'manage' : pathname === '/player' ? '#/playing' : '') }); return;
   }
   if (api) {
