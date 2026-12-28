@@ -230,14 +230,22 @@
   }
 
   // ---------- Lyrics ----------
-  let lines = [], line = -1, scrolled = 0;
+  let lines = [], line = -1, scrolled = 0; const looked = new Map(); // lyrics found online, for this visit only
   function linesOf(track) {
     if (track.lines?.length) return track.lines;
-    const own = read('lines' + track.id, null); if (own) return own;
+    const own = read('lines' + track.id, null) || looked.get(track.id)?.lines; if (own?.length) return own;
     return track.store === 'demo' ? poems[track.scene].map((text, i, all) => ({ text, time: i * track.duration / all.length })) : [];
   }
+  // Asks once per song. Nothing is stored, and a file of your own always wins.
+  async function lookUp(track) {
+    toast('Looking for lyrics…'); let lines = [], why;
+    try { const l = await AG.discover.getSynchronizedLyrics(track); lines = l.available ? AG.discover.toLines(l) : []; why = l.status === 'display_not_authorized' ? 'Lyrics were found, but showing them is switched off. You can add a timed .lrc file you are allowed to use.' : null; looked.set(track.id, { lines, why }); }
+    catch { looked.set(track.id, { lines }); setTimeout(() => looked.delete(track.id), 60000); }
+    if (track !== player.current) return; if (lines.length) toast('Lyrics from LRCLIB'); lyrics(true);
+  }
   function lyrics(on) {
-    if (on && !linesOf(player.current).length) return options(player.current, 'This song has no lyrics yet. Add a timed .lrc file you are allowed to use.');
+    if (on && !linesOf(player.current).length && !looked.has(player.current.id) && !player.current.instrumental) return lookUp(player.current);
+    if (on && !linesOf(player.current).length) return options(player.current, looked.get(player.current.id)?.why || 'This song has no lyrics yet. Add a timed .lrc file you are allowed to use.');
     if (on && view !== 'player') go('player'); if (on && phone.matches) queue(false);
     $('verse').hidden = !on; body.classList.toggle('singing', on); press('lyrics', on); if (on) renderLines(); wake();
   }
@@ -347,11 +355,12 @@
     const typed = $('artistQuery').value.trim(), has = name => name.toLowerCase().includes(typed.toLowerCase());
     const known = catalog.artists.map(item => item.name).filter(has), local = [...new Map(tracks().map(track => [plain(track.artist), track.artist])).values()].filter(name => !catalog.artists.some(item => same(item.name, name)) && has(name));
     if (typed && ![...known, ...local].some(name => same(name, typed))) known.push(typed);
-    $('artists').replaceChildren(...known.map(personButton)); $('libraryArtists').replaceChildren(...local.map(personButton)); $('localHead').hidden = !local.length; $('artistsHeading').textContent = typed ? 'Artists' : 'Choose an artist';
+    $('artists').replaceChildren(...known.map(personButton)); $('libraryArtists').replaceChildren(...local.map(personButton)); $('localHead').hidden = !local.length; $('artistsHeading').textContent = typed ? 'Artists' : 'Choose an artist'; $('findAll').hidden = !typed; $('findAll').textContent = `Search all music for “${typed}”`;
   }
   $('artistQuery').oninput = renderHome;
   $('artistQuery').onkeydown = event => { if (event.key === 'Enter' && event.target.value.trim()) ($('artists').firstChild || $('libraryArtists').firstChild)?.click(); };
-  $('home').onclick = $('toHome').onclick = () => go('');
+  $('home').onclick = $('toHome').onclick = $('findHome').onclick = () => go('');
+  $('findAll').onclick = () => go('find/' + encodeURIComponent($('artistQuery').value.trim()));
 
   const filter = { words: '', album: '', all: false };
   const link = (text, href, cls = '') => h('a' + cls, { href, target: '_blank', rel: 'noopener noreferrer' }, text);
@@ -442,16 +451,17 @@
   function route() {
     const raw = location.hash.replace(/^#\/?/, ''), [name, ...rest] = raw.split('/'), track = library.tracks.find(item => item.id === raw);
     if (track && !track.hidden) { player.play(track, tracks()); history.replaceState(null, '', '#/player'); return route(); }
-    const next = ['player', 'admin', 'artist'].includes(name) ? name : 'home', scroller = $('pages');
+    const next = ['player', 'admin', 'artist', 'find', 'song'].includes(name) ? name : 'home', scroller = $('pages');
     if (route.path !== undefined) places.set(route.path, scroller.scrollTop); const returning = route.path !== raw; route.path = raw; view = next;
     let artist = ''; try { artist = next === 'artist' ? decodeURIComponent(rest.join('/')).slice(0, 120) : ''; } catch { /* a broken link opens the first page */ }
     if (next === 'artist' && !artist) { view = 'home'; }
     if (artistName !== artist) Object.assign(filter, { words: '', album: '', all: false }); artistName = artist;
     body.dataset.view = view; panel.close(); $('pages').hidden = view === 'player'; $('player').inert = view !== 'player';
-    $('discover').hidden = view === 'admin' || view === 'player'; $('studio').hidden = view !== 'admin';
+    const online = view === 'find' || view === 'song'; $('discover').hidden = view === 'admin' || view === 'player' || online; $('find').hidden = !online; AG.find.leave(); $('studio').hidden = view !== 'admin';
     if (view === 'admin' && !mounted) { AG.studio.mount($('studio')); mounted = true; } else if (view !== 'admin' && mounted) { AG.studio.unmount(); mounted = false; $('studio').replaceChildren(); }
     if (view === 'home') { $('question').innerHTML = 'Who do you want<br>to <em>listen to?</em>'; $('hero').style.removeProperty('--banner'); $('hero').classList.remove('plain'); renderHome(); document.title = 'Afterglow · Artists'; }
     if (view === 'artist') { $('question').textContent = artist; renderArtist(); document.title = artist + ' · Afterglow'; }
+    if (view === 'find') document.title = 'Find music · Afterglow'; if (online) AG.find.show($('found'), view, rest, { h, go, clock, songRow, same, tracks, calm: () => calm.matches, iconOf: name => { const el = h('span'); el.innerHTML = icon(name); return el; } });
     if (view === 'admin') document.title = 'Admin · Afterglow'; if (view === 'player' && player.current) document.title = `${player.current.title} · ${player.current.artist}`;
     $('discover').classList.toggle('onArtist', view === 'artist'); $('findArtist').hidden = $('choices').hidden = view !== 'home'; $('artistBar').hidden = $('artistPage').hidden = view !== 'artist';
     if (view !== 'player') { focused = false; if (!$('verse').hidden) lyrics(false); if (returning) scroller.scrollTop = places.get(raw) || 0; }

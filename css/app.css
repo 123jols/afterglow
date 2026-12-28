@@ -304,3 +304,21 @@ input::placeholder{color:#ffede7b0;opacity:1}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition-duration:.01s!important}.film,.wall,#ambient img{transition-duration:.4s!important}}
 @media(prefers-reduced-transparency:reduce){.glass,#top nav button,#modes{background:#1d171f!important;backdrop-filter:none}}
+
+/* ---------- Find music ---------- */
+#find a{text-decoration:none;font-size:14px;font-weight:700}#find .note a{text-decoration:underline;text-underline-offset:3px}
+#found{padding-top:30px;padding-bottom:40px}
+.findArtist.wide{max-width:none;margin-bottom:22px}
+#findAll{margin-bottom:26px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.kind{color:var(--muted);font-size:13px;white-space:nowrap}
+.songHead{display:flex;align-items:flex-end;gap:clamp(18px,3vw,40px);margin-top:22px}
+.songHead>div{min-width:0;display:grid;gap:8px;justify-items:start}.songHead .quiet{padding:0;font-size:17px}
+#find h1{font-size:clamp(34px,5vw,76px);max-width:100%;margin:0}
+.big{width:clamp(130px,22vw,260px);aspect-ratio:1;height:auto;object-fit:cover;border-radius:16px;flex-shrink:0;background:#fff1}.tile.big{font-size:70px}
+.yt{aspect-ratio:16/9;max-width:calc((100dvh - 230px)*16/9);border-radius:16px;overflow:hidden;background:#000;margin-bottom:22px}.yt iframe{width:100%;height:100%;border:0;display:block}
+.clip strong{white-space:nowrap}
+.timed{position:relative;max-height:380px;overflow-y:auto;scrollbar-width:thin;font-size:clamp(20px,2vw,28px);font-weight:700;letter-spacing:-.03em;line-height:1.3;border-radius:12px}
+.timed p{padding:7px 0;transition:opacity .4s}.timed.live p{opacity:.4}.timed.live .now{opacity:1}
+.words{white-space:pre-line;line-height:1.6}.pick{flex-wrap:wrap;gap:9px}
+.bio{display:grid;grid-template-columns:auto minmax(0,1fr);gap:26px;line-height:1.6}.bio>div:only-child{grid-column:1/-1}.bio figure{margin:0;width:200px}.bio img{width:100%;border-radius:14px;display:block;margin-bottom:16px}
+@media(max-width:760px){.songHead{align-items:flex-start}.big{width:112px}.bio{grid-template-columns:1fr}.kind{display:none}}

@@ -1,2 +1,4 @@
 # Your own music and videos stay on this computer
 media/
+# The webhook key of your n8n
+.env

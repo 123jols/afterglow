@@ -10,11 +10,14 @@ No build step and no npm packages. `index.html` loads classic scripts (not modul
 | `js/library.js` | `AG.library`: every track, storage, importing, matching, duplicates |
 | `js/publish.js` | `AG.publish`: reads, checks and writes the public music of Joelito OS. Browser and Node |
 | `js/player.js` | `AG.player`: sound, video, the three modes, queue. No page markup |
+| `js/afterglow-api.js` | `AG.discover`: asks the Afterglow server about music that is not in the library |
+| `js/find.js` | `AG.find`: the search page and the page of one song |
 | `js/app.js`, `css/app.css` | Pages, controls, routing |
 | `js/studio.js`, `css/studio.css` | The Admin page: `AG.studio.mount(element)`, `unmount()`, `edit(id)`, `review(files)`. Holds the library, the track editor and the Joelito OS page |
+| `afterglow-proxy.cjs` | Passes seven known questions to n8n and adds the key from `.env`. Also runs as a Vercel function in the portfolio |
 | `server.cjs` | Local server: serves the app, scans and stores media in `media/`, writes the public music into the portfolio folder |
 
-One page, never reloaded. Routes: `#/`, `#/artist/<name>`, `#/player`, `#/admin`, plus the old `#admin`, `#player` and `#<track id>`.
+One page, never reloaded. Routes: `#/`, `#/artist/<name>`, `#/player`, `#/admin`, `#/find/<words>`, `#/song/<artist>/<title>`, plus the old `#admin`, `#player` and `#<track id>`.
 
 ## A track
 
@@ -49,6 +52,16 @@ One page, never reloaded. Routes: `#/`, `#/artist/<name>`, `#/player`, `#/admin`
 - `on(event, fn)`: `track`, `state`, `time`, `mode`, `queue`, `error`.
 - `levels()`: `{ bass, mid, treble, energy, hit }`, 0 to 1, for visual effects. `attach([video, video])` moves the picture to other elements.
 - One deck makes sound at a time. The picture is always muted and follows the sound.
+
+## Music discovery
+
+`AG.discover` → `POST /api/discover/<name>` on `server.cjs` → `afterglow-proxy.cjs` → n8n. The browser never sees n8n or the key. Names: `health`, `search`, `song`, `video`, `lyrics`, `artist`, `album`, `recommendations`.
+
+- Set `N8N_WEBHOOK_BASE` and `N8N_WEBHOOK_KEY` in `.env` (see `.env.example`). Without them everything else works, and Find music says it is not set up.
+- Answers are data. They are shown with `textContent`, and links must be `https`.
+- YouTube plays only in its official player, visible, with its own controls. One thing plays at a time. Timed lyrics follow a video only when `lyricsSyncSafe` is true.
+- The lyrics button asks once for a song without lyrics. What it finds is kept for this visit only; an `.lrc` file always wins.
+- Whether lyrics are shown is a switch in the n8n lyrics workflow (`lyricsDisplay`). It is off until the owner decides they have the right to show them.
 
 ## Publishing
 

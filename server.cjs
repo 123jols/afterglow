@@ -1,6 +1,6 @@
 // The local Afterglow server: the app, your media folder, and folders you choose to watch. Only this computer can reach it.
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), { pipeline } = require('node:stream/promises'), { randomUUID } = require('node:crypto'), { spawn } = require('node:child_process');
-const catalog = require('./js/catalog.js'), match = require('./js/match.js'), tags = require('./js/tags.js'), publish = require('./js/publish.js');
+const catalog = require('./js/catalog.js'), match = require('./js/match.js'), tags = require('./js/tags.js'), publish = require('./js/publish.js'), discover = require('./afterglow-proxy.cjs');
 const fsp = fs.promises;
 
 const port = Number(process.env.AFTERGLOW_PORT || 3000), url = 'http://127.0.0.1:' + port;
@@ -383,6 +383,7 @@ async function answer(req, res, where) {
   if (site && site !== 'same-origin' && !(reading && site === 'none')) throw new Problem(403, 'Not allowed from another site.');
   if (req.headers.origin && req.headers.origin !== url) throw new Problem(403, 'Not allowed from another site.');
   if (!reading && req.headers['x-afterglow'] !== '1') throw new Problem(403, 'Not allowed.');
+  if (pathname.startsWith('/api/discover/')) return discover.handle(req, res, pathname.slice(14));
   const route = req.method.replace('HEAD', 'GET') + ' ' + pathname.slice(5), file = /^GET media\/([\w-]{1,80})\/(audio|video|canvas|art|profile)$/.exec(route), one = /^DELETE tracks\/([\w-]{1,80})$/.exec(route);
   if (file) {
     const found = reach(library.tracks.find(t => t.id === file[1])?.parts[file[2]]);
