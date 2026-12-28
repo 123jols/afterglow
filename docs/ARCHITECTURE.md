@@ -11,6 +11,7 @@ No build step and no npm packages. `index.html` loads classic scripts (not modul
 | `js/publish.js` | `AG.publish`: reads, checks and writes the public music of Joelito OS. Browser and Node |
 | `js/player.js` | `AG.player`: sound, video, the three modes, queue. No page markup |
 | `js/afterglow-api.js` | `AG.discover`: asks the Afterglow server about music that is not in the library |
+| `js/search.js` | `AG.find`: what somebody means by a search, the order of the answers, suggestions while typing. Shared with Joelito OS |
 | `js/quick.js` | `AG.quick`: fast song facts from Apple's public search, kept for a while |
 | `js/open-catalog.js`, `js/open-music.js` | `AG.open`: openly licensed music and what may be played. See `PLAYBACK.md` |
 | `js/ui.js` | `AG.ui`: icons, covers, sheets, messages, the timeline |
@@ -61,7 +62,7 @@ One page, never reloaded. Routes: `#/`, `#/search/<words>`, `#/library/<part>`, 
 
 ## Music discovery
 
-`AG.discover` → `POST /api/discover/<name>` on `server.cjs` → `afterglow-proxy.cjs` → n8n. The browser never sees n8n or the key. Names: `health`, `search`, `song`, `lyrics`, `artist`, `album`, `video`, `recommendations`, and `playable`, which the server answers without n8n.
+`AG.discover` → `POST /api/discover/<name>` on `server.cjs` → `afterglow-proxy.cjs` → n8n. The browser never sees n8n or the key. Names: `health`, `search`, `song`, `lyrics`, `artist`, `album`, `video`, `recommendations`, and `charts` (Apple Music's daily list of the most played songs of a country, kept for six hours, asked without n8n), `playable`, which the server answers without n8n.
 
 - Set `N8N_WEBHOOK_BASE` and `N8N_WEBHOOK_KEY` in `.env` (see `.env.example`). Without them search uses Apple's public facts and the open catalogue. Listeners never see a technical message.
 - Answers are data. They are shown with `textContent`, and links must be `https`.
@@ -107,3 +108,18 @@ Server routes, local only and behind the same `Origin` and `X-Afterglow` checks 
 | `GET api/publish/cover/<name>` | A cover the manifest lists |
 
 It writes only `assets/data/music.js` and `assets/os/music/<safe-id>.<ext>`, through temporary files that are swapped in, and puts everything back if a step fails. It never overwrites or deletes a file the old manifest did not list. The old manifest and any replaced or deleted files go to `media/.published/<time>/`.
+
+## Search ranking
+
+`AG.find.explore(words)` asks Apple's catalog once, compares a second country when the best title is not in the chart, and scores every song. The weights are `AG.find.weights`; change them with `AG.find.use({ title: .4 })`.
+
+| Signal | Weight | Where it comes from |
+| --- | --- | --- |
+| title | .35 | the words that match, with small typing mistakes and forms such as "u" and "you" |
+| popularity | .25 | place in the daily chart, otherwise Apple's own order |
+| artist | .15 | the artist was typed too, or stands in the chart |
+| original | .10 | not a remix, live version, karaoke or tribute, unless that was asked for |
+| playback | .10 | a full recording is here |
+| personal | .05 | favorites, follows and genres of this device; never sent anywhere |
+
+A signal nobody can know is left out and the rest counts for more. No listener or play counts are shown, because no source gives them. YouTube's results are asked only when somebody opens the videos, and keep YouTube's order.

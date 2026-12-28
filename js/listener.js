@@ -13,7 +13,10 @@
     pool = list.filter(t => { if (index.has(t.id)) return false; if (t.store === 'demo' && !t.moods) { [t.genre, t.moods] = traits[t.scene]; t.album = t.album || null; } index.set(t.id, t); return true; }); return pool;
   }
   const byId = id => index.get(id) || null;
-  function keep(track) { if (!track?.id || index.has(track.id) || track.store !== 'open') return track; kept = [track, ...kept].slice(0, 400); save('kept', kept); gather(); return track; }
+  function keep(track) { if (track?.id && !track.store) return note(track); if (!track?.id || index.has(track.id) || track.store !== 'open') return track; kept = [track, ...kept].slice(0, 400); save('kept', kept); gather(); return track; }
+  // Songs known by name only. They can be saved, but they never get into what plays.
+  let facts = read('facts', []); const factById = id => facts.find(t => t.id === id) || null;
+  function note(t) { if (!t?.id || t.store || index.has(t.id) || factById(t.id)) return t; const { id, kind, title, artist, featuredArtists, album, artwork, releaseDate, durationMs, genre, apple } = t; facts = [{ id, kind, title, artist, featuredArtists, album, artwork, releaseDate, durationMs, genre, apple }, ...facts].slice(0, 600); save('facts', facts); return t; }
   const own = () => pool.filter(t => t.store === 'browser' || t.store === 'server');
 
   // ---------- Favorites ----------
@@ -22,6 +25,9 @@
   function like(track) { keep(track); likes.has(track.id) ? likes.delete(track.id) : likes.set(track.id, Date.now()); save('hearts', [...likes].map(([id]) => id)); save('heartTimes', Object.fromEntries(likes)); changed('likes'); return likes.has(track.id); }
   { const times = read('heartTimes', {}); for (const id of likes.keys()) if (times[id]) likes.set(id, times[id]); }
   const likedTracks = () => [...likes].sort((a, b) => b[1] - a[1]).map(([id]) => byId(id)).filter(Boolean);
+
+  const likedAll = () => [...likes].sort((a, b) => b[1] - a[1]).map(([id]) => byId(id) || factById(id)).filter(Boolean);
+  const likedFacts = () => [...likes].sort((a, b) => b[1] - a[1]).map(([id]) => factById(id)).filter(Boolean);
 
   // ---------- Follows and saved albums ----------
   const setOf = key => { let list = read(key, []); return { get list() { return list; }, has: v => list.some(x => same(x, v)), toggle(v) { const on = !this.has(v); list = on ? [v, ...list] : list.filter(x => !same(x, v)); save(key, list); changed(key); return on; } }; };
@@ -32,7 +38,7 @@
   const write = () => { save('playlists', playlists); changed('playlists'); };
   const lists = {
     get all() { return [...playlists].sort((a, b) => !!b.pinned - !!a.pinned || b.changed - a.changed); }, get: id => playlists.find(p => p.id === id),
-    tracks: p => p.tracks.map(byId).filter(Boolean),
+    tracks: p => p.tracks.map(byId).filter(Boolean), facts: p => p.tracks.filter(id => !byId(id)).map(factById).filter(Boolean), size: p => p.tracks.filter(id => byId(id) || factById(id)).length,
     create(name, tracks = []) { const p = { id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), name: name.trim().slice(0, 80) || 'New playlist', tracks: tracks.map(t => keep(t).id), art: null, pinned: false, created: Date.now(), changed: Date.now() }; playlists.push(p); write(); return p; },
     edit(p, data) { Object.assign(p, data, { changed: Date.now() }); write(); },
     add(p, track) { if (p.tracks.includes(track.id)) return false; keep(track); p.tracks.push(track.id); p.changed = Date.now(); write(); return true; },
@@ -83,6 +89,9 @@
   let searches = read('searches', []);
   const searched = { get all() { return searches; }, add(q) { q = q.trim(); if (q.length < 2) return; searches = [q, ...searches.filter(x => !same(x, q))].slice(0, 10); save('searches', searches); }, remove(q) { searches = q ? searches.filter(x => x !== q) : []; save('searches', searches); } };
 
+  // What the search may lean on. It never leaves this device.
+  const taste = () => ({ artists: [...new Set([...follows.list, ...topBy('artist').slice(0, 8).map(x => x[0]), ...likedFacts().slice(0, 12).map(t => t.artist)])], genres: [...new Set([...choices.genres, ...topBy('genre').slice(0, 3).map(x => x[0])])], songs: [...likes.keys()] });
+
   // ---------- Collections made from the music itself ----------
   function albums(list = pool) {
     const out = new Map(); for (const t of list) { if (!t.album) continue; const k = plain(t.artist) + '|' + plain(t.album); let a = out.get(k); if (!a) out.set(k, a = { kind: 'album', title: t.album, artist: t.artist, year: t.year, tracks: [], cover: t }); a.tracks.push(t); if (!a.cover.art && t.art) a.cover = t; a.year ||= t.year; }
@@ -132,5 +141,5 @@
     return { songs, artists: rank(artists(), a => a.name), albums: rank(albums(), a => a.title, a => `${a.title} ${a.artist}`), videos: songs.filter(t => t.video), playlists: [...rank(lists.all, p => p.name), ...rank(mixes(), m => m.title)] };
   }
 
-  AG.me = { gather, get tracks() { return pool; }, own, byId, keep, liked, like, likedTracks, follows, saved, lists, recent, rotation, forgotten, unfinished, topBy, stats, clearHistory, get history() { return history; }, get days() { return days; }, memories, prefs, searched, albums, artists, byArtist, favoriteArtists, mix, mixes, similar, find, on: fn => handlers.add(fn), leave };
+  AG.me = { gather, get tracks() { return pool; }, own, byId, keep, liked, like, likedTracks, likedFacts, likedAll, taste, follows, saved, lists, recent, rotation, forgotten, unfinished, topBy, stats, clearHistory, get history() { return history; }, get days() { return days; }, memories, prefs, searched, albums, artists, byArtist, favoriteArtists, mix, mixes, similar, find, on: fn => handlers.add(fn), leave };
 })();

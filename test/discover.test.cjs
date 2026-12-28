@@ -67,3 +67,8 @@ test('only a listed website may ask from another address', async () => {
   const from = async (method, origin) => { let status; const headers = {}; await p.handler({ method, url: '/api/discover/video', headers: { origin, host: 'portfolio.example', 'content-type': 'application/json', 'x-afterglow': '1', 'sec-fetch-site': 'cross-site' }, body: { title: 'a', artist: 'b' } }, { setHeader(k, v) { headers[k] = v; }, writeHead(s) { status = s; }, end() {} }); return [status, headers['Access-Control-Allow-Origin']]; };
   assert.deepEqual(await from('OPTIONS', page), [204, page]); assert.deepEqual(await from('POST', page), [200, page]); assert.equal((await from('OPTIONS', 'https://evil.example'))[0], 403); assert.equal((await from('POST', 'https://evil.example'))[0], 403);
 });
+test('the chart is fetched by the server, for a real country code only', async () => {
+  let url; const p = createProxy({ envFile: path.join(work, 'none'), env: {}, fetch: async u => { url = u; return new Response(JSON.stringify({ feed: { updated: 'today', results: [{ id: '1', name: 'Gold', artistName: 'Mira' }] } })); } });
+  const go = async body => { let said; await p.handle({ method: 'POST', headers: { 'content-type': 'application/json' }, body }, { writeHead() {}, end: t => { said = JSON.parse(t); } }, 'charts'); return said; };
+  const r = await go({ country: 'us' }); assert.match(url, /\/us\/music\/most-played\//); assert.equal(r.songs[0].rank, 1); await go({ country: '../x' }); assert.match(url, /\/ph\/music\//);
+});
