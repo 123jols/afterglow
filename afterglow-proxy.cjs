@@ -18,6 +18,7 @@ const ROUTES = {
   artist: { seconds: 75, perMinute: 15, minutes: 60, fields: ['artist', 'artistId', 'type', 'limit', 'offset', 'detail'] },
   album: { seconds: 75, perMinute: 15, minutes: 60, fields: ['album', 'artist', 'albumId', 'releaseId', 'detail'] },
   song: { seconds: 95, perMinute: 10, minutes: 0, fields: ['title', 'artist', 'featuredArtists', 'album', 'albumId', 'recordingId', 'isrc', 'durationMs', 'durationSeconds', 'country', 'include'] },
+  video: { seconds: 40, perMinute: 10, minutes: 60, fields: ['title', 'artist', 'featuredArtists', 'album', 'durationMs', 'durationSeconds', 'country', 'limit'] }, // facts about official videos, for the visible player
   recommendations: { seconds: 75, perMinute: 6, minutes: 0, fields: ['consent', 'favoriteArtists', 'genres', 'recent', 'likes', 'skips', 'library', 'shelves', 'limit'] },
   playable: { seconds: 8, perMinute: 20, minutes: 360, fields: ['query', 'title', 'artist'] } // answered right here, not by n8n
 };
@@ -66,7 +67,7 @@ async function findPlayable(body, send, limit = 8000) {
     return answer(items.some(i => i.status === 'rejected') ? 'partial' : 'ok', results);
   } catch (error) { return answer(/abort|timeout/i.test(error.name) ? 'timeout' : error.status === 429 ? 'rate_limited' : 'unreachable'); }
 }
-// Afterglow plays music itself, so links to video sites have no place in an answer.
+// Only the `video` answer may name video sites, because its page shows the official player with its source. Everywhere else such links are taken out.
 const TUBE = /(^|[/.])(youtube(-nocookie)?\.com|youtu\.be|ytimg\.com)(\/|$)/i;
 function withoutVideos(v) {
   if (Array.isArray(v)) return v.filter(x => !(typeof x === 'string' ? TUBE.test(x) : x && typeof x === 'object' && Object.values(x).some(y => typeof y === 'string' && y.length < 2000 && TUBE.test(y)))).map(withoutVideos);
@@ -107,7 +108,7 @@ function createProxy(options = {}) {
     const route = ROUTES[name], id = name + JSON.stringify(body), kept = memory.get(id);
     if (kept && kept.until > Date.now()) return kept.answer; if (kept) memory.delete(id);
     if (running.has(id)) return running.get(id);
-    const job = (name === 'playable' ? findPlayable(body, send, route.seconds * 1000).then(data => ({ status: 200, data })) : toN8n(name, 'POST', body, route.seconds).then(a => ({ ...a, data: withoutVideos(a.data) }))).then(answer => {
+    const job = (name === 'playable' ? findPlayable(body, send, route.seconds * 1000).then(data => ({ status: 200, data })) : toN8n(name, 'POST', body, route.seconds).then(a => name === 'video' ? a : { ...a, data: withoutVideos(a.data) })).then(answer => {
       const problem = answer.data.provider && !['ok', 'lrclib'].includes(answer.data.provider.status ?? answer.data.provider) || Object.values(answer.data.providers || {}).some(s => ['rate_limited', 'timeout', 'unreachable', 'error'].includes(s)); // a source was down: ask again next time
       if (route.minutes && answer.status === 200 && answer.data.success && !problem) { memory.set(id, { answer, until: Date.now() + route.minutes * 60000 }); if (memory.size > 200) memory.delete(memory.keys().next().value); }
       return answer;

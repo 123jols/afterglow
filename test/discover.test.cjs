@@ -24,7 +24,7 @@ test('other websites and plain requests are refused', async () => {
   assert.equal(asked.length, before);
 });
 test('only the known questions pass', async () => {
-  for (const name of ['cache', 'errors', 'video', '../webhook', 'constructor', '']) assert.equal((await call('POST', '/api/discover/' + name, { a: 1 })).status, 404, name);
+  for (const name of ['cache', 'errors', 'videos', '../webhook', 'constructor', '']) assert.equal((await call('POST', '/api/discover/' + name, { a: 1 })).status, 404, name);
   assert.equal((await call('GET', '/api/discover/search')).status, 405);
 });
 test('a workflow that is not published gives a plain answer', async () => { const r = await call('POST', '/api/discover/album', { album: 'a', artist: 'b' }); assert.equal(r.status, 502); assert.equal(r.data.error.code, 'not_published'); });
@@ -50,3 +50,7 @@ test('links to video sites are taken out and videos are never asked for', async 
   assert.deepEqual(body.include, ['album']); assert.ok(!/youtu|videoId/i.test(said)); assert.deepEqual(JSON.parse(said), { success: true, track: { title: 'a' }, listenOn: [{ name: 'Spotify', url: 'https://open.spotify.com/search/a' }] });
 });
 test('messages are written for listeners', () => { for (const file of ['afterglow-proxy.cjs', 'js/afterglow-api.js']) for (const m of fs.readFileSync(path.join(root, file), 'utf8').matchAll(/(?:oops\(\d+|DiscoverError\('[a-z_]+'), (?:'[a-z_]+', )?'([^']*)'/g)) assert.ok(!/server|backend|n8n|webhook|\bkey\b|set up|api|json|discovery/i.test(m[1]), m[1]); });
+test('the video answer keeps its source, and only known fields are sent', async () => {
+  let body; const p = createProxy({ envFile: path.join(work, 'none'), env: { N8N_WEBHOOK_BASE: 'https://n8n.example/webhook', N8N_WEBHOOK_KEY: KEY }, fetch: async (_, o) => { body = JSON.parse(o.body); return new Response(JSON.stringify({ success: true, videos: [{ videoId: 'abcdefghijk', watchUrl: 'https://www.youtube.com/watch?v=abcdefghijk' }], provider: { status: 'ok' } })); } });
+  let said; await p.handle({ method: 'POST', headers: { 'content-type': 'application/json' }, body: { title: 'a', artist: 'b', url: 'https://evil.example', key: 'x' } }, { writeHead() {}, end: t => { said = t; } }, 'video'); assert.deepEqual(body, { title: 'a', artist: 'b' }); assert.equal(JSON.parse(said).videos[0].videoId, 'abcdefghijk'); assert.ok(!said.includes(KEY));
+});

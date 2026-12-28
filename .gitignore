@@ -2,3 +2,5 @@
 media/
 # The webhook key of your n8n
 .env
+# Results of the private playback check
+dev/reports/

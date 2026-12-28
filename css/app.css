@@ -294,3 +294,6 @@ dialog header{display:flex;align-items:center;justify-content:space-between;padd
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 @media(prefers-reduced-transparency:reduce){#bar,#go-back{backdrop-filter:none;background:var(--raised)}}
 @media print{#bar,#tabs,#side,#now{display:none}}
+
+/* The official YouTube player on a song page: nothing lies over it. */
+.clip{max-width:880px;margin-top:30px}.tube{width:100%;aspect-ratio:16/9;min-height:200px;max-height:66vh;background:#000;scroll-margin:84px 0 190px}.tube-deck{display:flex;align-items:center;gap:14px;margin-top:14px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted)}.tube-deck .play{flex:none}.tube-deck .slide{flex:1;min-width:60px}.tube-deck .loud{flex:0 0 90px}.clip .fine{margin-top:10px}.clip .unavailable{margin-top:0}.clip a{text-decoration:underline;text-underline-offset:3px}

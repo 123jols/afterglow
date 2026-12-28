@@ -61,11 +61,11 @@ One page, never reloaded. Routes: `#/`, `#/search/<words>`, `#/library/<part>`, 
 
 ## Music discovery
 
-`AG.discover` → `POST /api/discover/<name>` on `server.cjs` → `afterglow-proxy.cjs` → n8n. The browser never sees n8n or the key. Names: `health`, `search`, `song`, `lyrics`, `artist`, `album`, `recommendations`, and `playable`, which the server answers without n8n.
+`AG.discover` → `POST /api/discover/<name>` on `server.cjs` → `afterglow-proxy.cjs` → n8n. The browser never sees n8n or the key. Names: `health`, `search`, `song`, `lyrics`, `artist`, `album`, `video`, `recommendations`, and `playable`, which the server answers without n8n.
 
 - Set `N8N_WEBHOOK_BASE` and `N8N_WEBHOOK_KEY` in `.env` (see `.env.example`). Without them search uses Apple's public facts and the open catalogue. Listeners never see a technical message.
 - Answers are data. They are shown with `textContent`, and links must be `https`.
-- Nothing from YouTube or another streaming service is played or embedded. A song gets a Play button only when `AG.open.resolve` finds a recording that may be played here.
+- A song gets a Play button in lists only when `AG.open.resolve` finds a recording that may be played here. Other songs can show the artist's official video on their own page (`js/video.js`): YouTube's own visible player, started by the listener, never covered, paused when hidden. Its sound and picture are never taken out of it.
 - The lyrics button asks once for a song without lyrics. What it finds is kept for this visit only; an `.lrc` file always wins.
 - Whether lyrics are shown is a switch in the n8n lyrics workflow (`lyricsDisplay`). It is off until the owner decides they have the right to show them.
 
