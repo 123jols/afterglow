@@ -54,3 +54,16 @@ test('the video answer keeps its source, and only known fields are sent', async 
   let body; const p = createProxy({ envFile: path.join(work, 'none'), env: { N8N_WEBHOOK_BASE: 'https://n8n.example/webhook', N8N_WEBHOOK_KEY: KEY }, fetch: async (_, o) => { body = JSON.parse(o.body); return new Response(JSON.stringify({ success: true, videos: [{ videoId: 'abcdefghijk', watchUrl: 'https://www.youtube.com/watch?v=abcdefghijk' }], provider: { status: 'ok' } })); } });
   let said; await p.handle({ method: 'POST', headers: { 'content-type': 'application/json' }, body: { title: 'a', artist: 'b', url: 'https://evil.example', key: 'x' } }, { writeHead() {}, end: t => { said = t; } }, 'video'); assert.deepEqual(body, { title: 'a', artist: 'b' }); assert.equal(JSON.parse(said).videos[0].videoId, 'abcdefghijk'); assert.ok(!said.includes(KEY));
 });
+test('the public page asks the portfolio, every other page asks its own server', async () => {
+  const code = fs.readFileSync(path.join(__dirname, '..', 'js', 'afterglow-api.js'), 'utf8');
+  for (const [hostname, start] of [['123jols.github.io', 'https://portfolio-iota-sand-jgrv3gwq99.vercel.app/api/discover/'], ['127.0.0.1', '/api/discover/'], ['github.io.evil.example', '/api/discover/']]) {
+    let asked; const location = { hostname, protocol: 'https:' }, window = { AG: {}, location };
+    new Function('window', 'location', 'fetch', code)(window, location, async url => { asked = url; return new Response(JSON.stringify({ success: true, videos: [] })); });
+    await window.AG.discover.getMusicVideos({ title: 'a', artist: 'b' }); assert.equal(asked, start + 'video', hostname);
+  }
+});
+test('only a listed website may ask from another address', async () => {
+  const page = 'https://123jols.github.io', p = createProxy({ envFile: path.join(work, 'none'), env: { VERCEL: '1', N8N_WEBHOOK_BASE: 'https://n8n.example/webhook', N8N_WEBHOOK_KEY: KEY, AFTERGLOW_ALLOWED_ORIGINS: page }, fetch: async () => new Response(JSON.stringify({ success: true, videos: [] })) });
+  const from = async (method, origin) => { let status; const headers = {}; await p.handler({ method, url: '/api/discover/video', headers: { origin, host: 'portfolio.example', 'content-type': 'application/json', 'x-afterglow': '1', 'sec-fetch-site': 'cross-site' }, body: { title: 'a', artist: 'b' } }, { setHeader(k, v) { headers[k] = v; }, writeHead(s) { status = s; }, end() {} }); return [status, headers['Access-Control-Allow-Origin']]; };
+  assert.deepEqual(await from('OPTIONS', page), [204, page]); assert.deepEqual(await from('POST', page), [200, page]); assert.equal((await from('OPTIONS', 'https://evil.example'))[0], 403); assert.equal((await from('POST', 'https://evil.example'))[0], 403);
+});
