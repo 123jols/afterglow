@@ -18,6 +18,7 @@ class Problem extends Error { constructor(status, message) { super(message); thi
 // ---------- Library file ----------
 // { tracks: [{ …facts, parts: { audio: { path, own, name, size, mtime, hash } } }], folders: [{ path, all }], ignored: [path], seen: { path: [size, mtime, hash] } }
 let library = { version: 1, tracks: [], folders: [], ignored: [], seen: {} };
+let version = Date.now(); // goes up with every change, so an open page knows when to ask again
 function load() {
   for (const dir of [media, trash, incoming]) fs.mkdirSync(dir, { recursive: true });
   for (const name of fs.readdirSync(incoming)) fs.rmSync(path.join(incoming, name), { force: true, recursive: true });
@@ -33,7 +34,7 @@ function load() {
 async function store() {
   const temp = libraryFile + '.new', file = await fsp.open(temp, 'w');
   try { await file.writeFile(JSON.stringify(library, null, 1)); await file.sync(); } finally { await file.close(); }
-  await retry(() => fsp.rename(temp, libraryFile));
+  await retry(() => fsp.rename(temp, libraryFile)); version++;
 }
 // Windows can hold a file for a moment, for example during a virus check.
 async function retry(work) { for (let i = 0; ; i++) try { return await work(); } catch (error) { if (i > 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error; await new Promise(next => setTimeout(next, 40 << i)); } }
@@ -192,7 +193,7 @@ async function setFolders(list) {
   // A folder that is added again starts fresh: songs removed from it earlier can come back.
   const fresh = folders.filter(f => !library.folders.some(o => fold(o.path) === fold(f.path)));
   library.ignored = library.ignored.filter(p => !fresh.some(f => inside(real(f.path) || f.path, p)));
-  library.folders = folders; await store();
+  library.folders = folders; await store(); watchFolders(); if (fresh.length) lookSoon();
   return folders;
 }
 
@@ -276,6 +277,35 @@ async function take({ report, ready, seen }) {
   await store();
   const count = state => results.filter(r => r.state === state).length;
   return { scanned: report.scanned, matched: report.matched + results.filter(r => r.track).length, added: changes.filter(c => c.isNew).length, updated: changes.filter(c => !c.isNew).length, duplicates: count('duplicate'), errors: report.errors.length, problems: report.errors.slice(0, 50) };
+}
+
+// Watched folders are read again by themselves: once at the start, and a few seconds after something in them changed. Only new files are opened.
+const eyes = new Map(), QUIET = Number(process.env.AFTERGLOW_QUIET_MS) || 4000; let soon = 0, again = 0;
+const lookSoon = (wait = QUIET) => { clearTimeout(soon); soon = setTimeout(() => { if (!library.folders.length) return; if (scanning) { lookSoon(); return; } scan().catch(error => console.error('Looking through the folders failed: ' + error.message)); }, wait); soon.unref(); };
+function watchFolders() {
+  const wanted = new Map(library.folders.map(f => [fold(f.path), f.path])), away = []; for (const [id, eye] of eyes) if (!wanted.has(id)) { eye.close(); eyes.delete(id); }
+  for (const [id, dir] of wanted) if (!eyes.has(id)) try {
+    const eye = fs.watch(dir, { recursive: true, persistent: false }, (_, name) => {
+      if (name) { const file = path.join(dir, String(name)), base = path.basename(file); if (inside(media, file) || SKIP.test(base) || (path.extname(base) && !match.familyOf(base))) return; } // not music, or our own media folder
+      lookSoon();
+    });
+    eye.on('error', () => { eye.close(); eyes.delete(id); }); eyes.set(id, eye);
+  } catch { away.push(dir); } // a drive that is not plugged in, or a system that cannot watch
+  clearInterval(again); again = library.folders.length ? setInterval(() => { const before = eyes.size; if (eyes.size < library.folders.length) { watchFolders(); if (eyes.size > before) lookSoon(); } }, 600000) : 0; again && again.unref(); // drives come back
+}
+
+// ---------- Optional music services ----------
+// Off until the owner puts a key of their own into .env. docs/PROVIDERS.md says what each costs and allows.
+const setting = name => String(process.env[name] ?? discover.readEnv()[name] ?? '').trim();
+const services = () => ({ apple: /^[\w-]+\.[\w-]+\.[\w-]+$/.test(setting('APPLE_MUSIC_TOKEN')), jamendo: /^[a-z0-9]{6,40}$/i.test(setting('JAMENDO_CLIENT_ID')) });
+// The key stays here. The page gets facts and the address of the recording at Jamendo.
+async function jamendo(ask) {
+  if (!services().jamendo) throw new Problem(404, 'Jamendo is not set up.');
+  const artist = String(ask.get('artist') || '').trim().slice(0, 200), title = String(ask.get('title') || '').trim().slice(0, 200), words = String(ask.get('query') || '').trim().slice(0, 200); if (!artist && !words) throw new Problem(400, 'Nothing to look for.');
+  const query = new URLSearchParams({ client_id: setting('JAMENDO_CLIENT_ID'), format: 'json', limit: '50', include: 'licenses musicinfo', audioformat: 'mp32', ...(artist ? { artist_name: artist, ...(title && { namesearch: title }) } : { search: words }) });
+  let data; try { const res = await fetch('https://api.jamendo.com/v3.0/tracks/?' + query, { signal: AbortSignal.timeout(8000), redirect: 'error' }); data = await res.json(); } catch { throw new Problem(502, 'Jamendo cannot be reached right now.'); }
+  if (data?.headers?.status !== 'success') throw new Problem(502, 'Jamendo did not answer.');
+  return { results: (data.results || []).map(t => ({ id: String(t.id), title: t.name, artist: t.artist_name, album: t.album_name || null, duration: Number(t.duration) || null, art: t.image || t.album_image || null, audio: t.audio || null, licence: t.license_ccurl || null, page: t.shareurl || null, vocal: t.musicinfo?.vocalinstrumental || null })) };
 }
 
 // ---------- Publishing to Joelito OS ----------
@@ -414,7 +444,11 @@ async function answer(req, res, where) {
   if (route === 'GET session') return reply(res, 200, { signedIn: owner, kind: chosen ? 'password' : 'code' });
   if (route === 'POST session') { const body = await readJson(req); return reply(res, 200, { signedIn: true }, cookie(signIn(body?.password), HOURS * 3600)); }
   if (route === 'DELETE session') { sessions.delete(tokenOf(req)); return reply(res, 200, { signedIn: false }, cookie('', 0)); }
-  if (route === 'GET library' && !owner) return reply(res, 200, { app: 'afterglow', tracks: forListener() });
+  if (route === 'GET library' && !owner) return reply(res, 200, { app: 'afterglow', version, tracks: forListener() });
+  if (route === 'GET version') return reply(res, 200, { version });
+  if (route === 'GET services') return reply(res, 200, services());
+  if (route === 'GET services/jamendo') return reply(res, 200, await jamendo(where.searchParams));
+  if (route === 'GET services/apple') { if (!services().apple) throw new Problem(404, 'Apple Music is not set up.'); return reply(res, 200, { token: setting('APPLE_MUSIC_TOKEN') }); } // MusicKit needs the signed developer token in the page; the private key it was made with never comes here
   if (!file && !owner) throw /^(tracks|uploads|scan|folders|publish)(\/|$)/.test(pathname.slice(5)) ? new Problem(401, 'You are signed out. Sign in on the Manage page in a new tab, then try again.') : new Problem(404, 'There is nothing here.');
   if (file) {
     const found = reach(library.tracks.find(t => t.id === file[1] && (owner || !t.hidden))?.parts[file[2]]);
@@ -422,7 +456,7 @@ async function answer(req, res, where) {
     return sendFile(req, res, found.file, found.stat, { 'Content-Security-Policy': "default-src 'none'; sandbox" });
   }
   if (one) { await alone(() => removeTrack(one[1])); return reply(res, 200, { removed: one[1] }); }
-  if (route === 'GET library') return reply(res, 200, { app: 'afterglow', tracks: showAll() });
+  if (route === 'GET library') return reply(res, 200, { app: 'afterglow', version, tracks: showAll() });
   if (route === 'POST tracks') { const body = await readJson(req); return reply(res, 200, await alone(() => saveTrack(body))); }
   if (route === 'POST uploads') return reply(res, 200, await takeUpload(req, where.searchParams.get('name')));
   if (route === 'POST scan') { req.resume(); return reply(res, 200, await scan()); }
@@ -474,6 +508,7 @@ server.requestTimeout = 0; // a film can take a while to arrive
 server.on('error', error => { console.error(error.code === 'EADDRINUSE' ? `Port ${port} is already in use. Open the HTML file directly or set AFTERGLOW_PORT to a different port.` : error.message); process.exitCode = 1; });
 load();
 server.listen(port, '127.0.0.1', () => {
+  watchFolders(); lookSoon(Math.min(QUIET, 1500));
   console.log(`Afterglow is ready. Leave this window open.\nListen   ${url}/\nManage   ${url}/manage\n${chosen ? 'Sign in to Manage with your own password.' : `Sign-in code for Manage: ${password}  (new each time you start Afterglow)`}\nPress Ctrl+C to stop.`);
   if (chosen && chosen.length < 8) console.log('Your password in AFTERGLOW_ADMIN_PASSWORD is short. Use at least 8 characters.');
   if (process.platform === 'win32' && process.argv.includes('--open')) spawn('explorer.exe', [url], { detached: true, stdio: 'ignore' }).unref();
