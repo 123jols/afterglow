@@ -8,13 +8,14 @@ Needs: pip install torch torchaudio soundfile scipy faster-whisper (in a virtual
 1. The voice is separated from the music (Hybrid Demucs).
 2. The words are aligned with the voice over the whole song (MMS forced alignment). It does not see the line times people gave.
 3. The voice is written down by another program that does not see the words (Whisper small.en).
-4. A line gets word times only if 2 is confident, agrees with 3 and, where people gave a line time, starts within 0.4 s of it.
+4. A line gets word times only if 2 is confident and 3 agrees. Its first word must be within 0.4 s of the line time people gave, or, because those can be off by a second, both measurements must agree on it.
+5. A line without word times keeps the line time people gave. If both measurements contradict that time, the line gets the measured start when they agree on it, else it is left out.
 """
-import difflib, json, os, re, statistics, sys, unicodedata, urllib.request
+import json, os, re, statistics, sys, unicodedata, urllib.request
 import numpy as np, soundfile as sf, torch, torchaudio
 from scipy.signal import resample_poly
 
-SURE, WORD_SURE, NEAR_LINE, NEAR_WORD, HEARD = .45, .08, .4, .35, .5  # mean and lowest confidence, seconds, seconds, share of words that the second program also heard in place
+SURE, WORD_SURE, NEAR_LINE, NEAR_WORD, FAR, WRONG, HEARD = .4, .2, .4, .35, .6, 1.5, .5  # mean and single confidence, four distances in seconds, share of words that the second program heard too
 work, result, only = sys.argv[1], sys.argv[2], sys.argv[3:]
 os.makedirs(result, exist_ok=True)
 spell = lambda w: re.sub(r"[^a-z']", '', unicodedata.normalize('NFKD', w.replace('’', "'")).lower()).strip("'")
@@ -63,6 +64,27 @@ def heard(id, v):
     found = [[w.start, spell(w.word)] for s in model.transcribe(v, word_timestamps=True, condition_on_previous_text=False, beam_size=5)[0] for w in s.words or []]
     json.dump(found, open(kept, 'w', encoding='utf8')); return found
 
+def voiced(v, other):
+    """The second program counts the silence before a phrase as part of its first word. A start in silence moves to where the voice begins, at most to the next word."""
+    size = 320; level = np.sqrt(np.convolve(v[:len(v) // size * size].reshape(-1, size).__pow__(2).mean(1), np.ones(3) / 3, 'same')); quiet = level < np.percentile(level, 95) / 30; out = []
+    for n, (t, w) in enumerate(other):
+        end = min(other[n + 1][0] if n + 1 < len(other) else t + 1, t + 4) - .05; i = int(t * 50)
+        while i < len(quiet) and quiet[i] and i / 50 < end: i += 1
+        out.append([max(t, i / 50) if i > int(t * 50) else t, w])
+    return out
+
+def together(words, times, other):
+    """Pairs of the same word in both results, in order, at most 3 s apart: a chorus comes back, so the words alone are not enough."""
+    n, m = len(words), len(other); best = np.zeros((n + 1, m + 1), int); same = lambda i, j: words[i] == other[j][1] and abs(times[i][0] - other[j][0]) < 3
+    for i in range(n - 1, -1, -1):
+        for j in range(m - 1, -1, -1): best[i, j] = max(best[i + 1, j], best[i, j + 1], best[i + 1, j + 1] + 1 if same(i, j) else 0)
+    i = j = 0; out = []
+    while i < n and j < m:
+        if same(i, j) and best[i, j] == best[i + 1, j + 1] + 1: out.append((i, j)); i += 1; j += 1
+        elif best[i + 1, j] >= best[i, j + 1]: i += 1
+        else: j += 1
+    return out
+
 for name in sorted(f for f in os.listdir(work) if f.endswith('.in.json')):
     song = json.load(open(os.path.join(work, name), encoding='utf8')); id, lines = song['id'], song['lines']
     if not lines or (only and id not in only): continue
@@ -71,30 +93,43 @@ for name in sorted(f for f in os.listdir(work) if f.endswith('.in.json')):
         breaks.add(len(flat))
         for k, w in enumerate(ws):
             if spell(w): flat.append(spell(w)); where.append((i, k))
-    times = align(v, flat, breaks); other = heard(id, v); found = [None] * len(flat)
-    for a, b, n in difflib.SequenceMatcher(None, flat, [w for _, w in other], autojunk=False).get_matching_blocks():
-        for j in range(n): found[a + j] = other[b + j][0]
+    kept = os.path.join(work, id + '.aligned.json')
+    if os.path.exists(kept) and json.load(open(kept))[0] == flat: times = json.load(open(kept))[1]
+    else: times = align(v, flat, breaks); json.dump([flat, times], open(kept, 'w'))
+    other = voiced(v, heard(id, v)); found = [None] * len(flat)
+    for a, b in together(flat, times, other): found[a] = other[b][0]
     timed = all('time' in l for l in lines); per = [[] for _ in lines]
     for j, (i, k) in enumerate(where): per[i].append((k, *times[j], found[j]))
-    good = [p for p in per if p and statistics.mean(x[3] for x in p) >= SURE]
-    # A constant shift between the line times people gave and the recording.
-    gaps = [p[0][1] - lines[i]['time'] for i, p in enumerate(per) if timed and p in good]; shift = statistics.median(gaps) if len(gaps) > 5 else 0.; shift = shift if abs(shift) > .1 else 0.
-    out, report = [], {'lines': len(lines), 'words': 0, 'shift': round(shift, 2), 'low': 0, 'other': 0, 'line': 0, 'partial': 0}; near, begin = [], []
-    for i, (l, p) in enumerate(zip(lines, per)):
-        t = l['time'] + shift if timed else None; new = {'text': ' '.join(shown[i])}; whole = [x[0] for x in p] == list(range(len(shown[i]))); d = [abs(x[1] - x[4]) for x in p if x[4] is not None]
-        fault = 'partial' if not whole else 'low' if statistics.mean(x[3] for x in p) < SURE or min(x[3] for x in p) < WORD_SURE else 'other' if len(d) < HEARD * len(p) or statistics.median(d) > NEAR_WORD or sum(x > .8 for x in d) > .2 * len(d) else 'line' if timed and abs(p[0][1] - t) > NEAR_LINE else None
-        if fault: report[fault] += 1
-        if fault is None:
-            new = {'time': round(p[0][1], 2), 'text': new['text'], 'end': round(p[-1][2], 2), 'words': [{'time': round(x[1], 2), 'text': shown[i][x[0]] + ('' if n == len(p) - 1 else ' ')} for n, x in enumerate(p)]}; report['words'] += 1; near += d
-            if timed: begin.append(abs(p[0][1] - t))
-        elif timed: new = {'time': round(max(0, t), 2), 'text': new['text'], **({'end': round(l['end'] + shift, 2)} if 'end' in l else {})}
-        else: new = {'time': None, 'text': new['text']}
-        out.append(new)
-    # Without line times from people every single line has to be sure, or the song is left out.
-    usable = all(l['time'] is not None for l in out)
-    for a, b in zip(out, out[1:]):
-        if usable and a.get('end', 0) > b['time']: a['end'] = b['time']
-        if usable and (b['time'] <= a['time'] or ('words' in a and a['words'][-1]['time'] >= b['time'])): a.pop('words', None); a.pop('end', None); report['words'] -= 1; usable = usable and b['time'] > a['time']
-    json.dump({'source': 'people' if timed else 'measured', 'report': report, 'lines': out}, open(os.path.join(result, id + ('.json' if usable else '.unsure.json')), 'w', encoding='utf8'), ensure_ascii=False)
-    med = lambda x: round(statistics.median(x), 3) if x else None
-    print(id, 'usable' if usable else 'NOT usable', report, 'word against second program', med(near), 'first word against line time', med(begin), flush=True)
+    mean = lambda p: statistics.mean(x[3] for x in p) if p else 0; apart = lambda x: abs(x[1] - x[4]); near = lambda x: x[4] is not None and apart(x) <= NEAR_WORD
+    # How far the line times people gave are off in the whole song.
+    gaps = [p[0][1] - l['time'] for l, p in zip(lines, per) if timed and mean(p) >= SURE]; shift = statistics.median(gaps) if len(gaps) > 5 else 0.; shift = shift if abs(shift) > .1 else 0.
+    out = []
+    for l, p, ws in zip(lines, per, shown):
+        t = max(0, l['time'] + shift) if timed else None; heard_too = [x for x in p if x[4] is not None]; rest = [x for x in heard_too if x is not p[0]]; first = bool(p) and near(p[0])
+        # Clear, in order, and heard by the second program at the same times. Its first word is the least certain, so it is judged apart. An unclear word counts only if it was heard in place.
+        sure = [x[0] for x in p] == list(range(len(ws))) and mean(p) >= SURE and all(x[3] >= WORD_SURE or near(x) for x in p) and len(heard_too) >= HEARD * len(p) and statistics.median(map(apart, heard_too)) <= NEAR_WORD and all(apart(x) <= FAR for x in rest)
+        if sure and timed and abs(p[0][1] - t) > NEAR_LINE: sure = first and sum(map(near, rest)) > len(rest) / 2
+        contradicted = timed and mean(p) >= SURE and len(heard_too) > 1 and abs(p[0][1] - t) > WRONG and statistics.median(map(apart, heard_too)) <= NEAR_WORD
+        begin = p[0][1] if p and first and mean(p) >= SURE else None
+        o = {'kind': 'word' if sure else 'start' if (contradicted or not timed) and begin is not None else 'out' if contradicted or not timed else 'people', 'text': ' '.join(ws), 'people': t, 'begin': begin, 'measured': p}
+        o['time'] = p[0][1] if sure else begin if o['kind'] == 'start' else t; o['end'] = p[-1][2] if sure else l['end'] + shift if o['kind'] == 'people' and 'end' in l else None; out.append(o)
+    # Neighbours: a line whose words run into the next one loses its word times, and a time out of order is not shown.
+    keep = [o for o in out if o['kind'] != 'out']
+    for a, b in zip(keep, keep[1:]):
+        if a['kind'] == 'word' and a['measured'][-1][1] >= b['time']: a['kind'], a['end'] = 'start', None
+    for a in list(keep):
+        i = keep.index(a); before, after = keep[i - 1]['time'] if i else -1, keep[i + 1]['time'] if i + 1 < len(keep) else 1e9
+        if a['kind'] != 'word' and not before + .05 < a['time'] < after - .05: a['kind'] = 'out'; keep.remove(a)
+    for a, b in zip(keep, keep[1:]):
+        if a['end'] and a['end'] > b['time']: a['end'] = b['time']
+    count = {k: sum(o['kind'] == k for o in out) for k in ('word', 'start', 'people', 'out')}
+    # Without line times from people every single line has to be measured, or the song is left out.
+    usable = (timed or not count['out']) and all(a['time'] < b['time'] for a, b in zip(keep, keep[1:])); lines = []
+    for o in keep:
+        l = {'time': round(o['time'], 2), 'text': o['text']}
+        if o['end'] and o['end'] > o['time']: l['end'] = round(o['end'], 2)
+        if o['kind'] == 'word': m = o['measured']; l['words'] = [{'time': round(x[1], 2), 'text': shown[out.index(o)][x[0]] + ('' if x is m[-1] else ' ')} for x in m]
+        lines.append(l)
+    json.dump({'people': timed, 'shift': round(shift, 2), 'count': count, 'left_out': [i + 1 for i, o in enumerate(out) if o['kind'] == 'out'], 'lines': lines}, open(os.path.join(result, id + ('.json' if usable else '.unsure.json')), 'w', encoding='utf8'), ensure_ascii=False)
+    med = lambda x: round(statistics.median(x), 3) if x else None; words = [o for o in out if o['kind'] == 'word']
+    print(id, 'usable' if usable else 'NOT usable', count, 'shift', round(shift, 2), '| word times against the second program', med([apart(x) for o in words for x in o['measured'] if x[4] is not None]), '| line times of people against measured', med([abs(o['people'] - o['time']) for o in words]) if timed else None, flush=True)

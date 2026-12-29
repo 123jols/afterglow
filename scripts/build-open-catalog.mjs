@@ -9,14 +9,14 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), chec
 const albums = [
   { item: 'enrmp345_herr_doktor_-_199x', cover: 'herr-doktor-199x', from: '00_herr_doktor_-_199x.jpg', artist: 'Herr Doktor', album: '199X', genre: 'Synthwave', moods: ['drive', 'night', 'nostalgia', 'energy'], tracks: [2, 3, 6, 7, 8] },
   { item: 'BrokeForFreeLayers', cover: 'broke-for-free-layers', from: 'cover.jpg', artist: 'Broke For Free', album: 'Layers', genre: 'Chillwave', moods: ['golden', 'focus', 'night'], tracks: [1, 2, 3, 4, 6] },
-  { item: 'DirectionlessEP', cover: 'broke-for-free-directionless', from: 'cover.jpg', artist: 'Broke For Free', album: 'Directionless', genre: 'Downtempo', moods: ['night', 'focus', 'drive'], tracks: [1, 2, 3, 4] },
+  { item: 'DirectionlessEP', cover: 'broke-for-free-directionless', from: 'cover.jpg', artist: 'Broke For Free', album: 'Directionless', genre: 'Downtempo', moods: ['night', 'focus', 'drive'], tracks: [1, 2, 3, 4], words: { 1: false } }, // no words heard in 1
   { item: 'ca492_ai', cover: 'arcade-island-spring', from: 'ca492_02_front.jpg', artist: 'Arcade Island', album: 'Spring', genre: 'Chillwave', moods: ['golden', 'nostalgia', 'drive'], tracks: [1, 2, 4, 5] },
   { item: 'ca449_sll', cover: '16-lovers-lane', from: 'ca449_02_front.jpg', artist: '16 Lovers Lane', album: 'Don’t Try to Push Me', genre: 'Dream pop', moods: ['heart', 'night', 'nostalgia'], tracks: [1, 2, 3, 4], names: { 1: 'Lay Down', 2: 'Inside Outside', 3: 'David', 4: 'Death by Love' } },
   { item: 'JoshWoodward-Ashes', cover: 'josh-woodward-ashes', from: 'cover-13.jpg', artist: 'Josh Woodward', album: 'Ashes', genre: 'Indie folk', moods: ['heart', 'nostalgia', 'golden'], instrumental: false, tracks: [1, 3, 6, 7, 9] },
   { item: 'JoshWoodward-TheShadeFromOurTrees', cover: 'josh-woodward-shade', from: 'cover.jpg', artist: 'Josh Woodward', album: 'The Shade from Our Trees', genre: 'Indie folk', moods: ['heart', 'nostalgia'], instrumental: false, tracks: [5, 8, 9, 11] },
   { item: 'nine_inch_nails_the_slip', cover: 'nin-the-slip', from: 'cover.jpg', artist: 'Nine Inch Nails', album: 'The Slip', genre: 'Alternative', moods: ['night', 'energy'], instrumental: false, tracks: [4, 5, 7], names: { 4: 'Discipline', 5: 'Echoplex', 7: 'Lights in the Sky' }, own: { 4: ['energy', 'drive', 'night'], 7: ['heart', 'night'] } },
   { item: 'nineinchnails_ghosts_I_IV', cover: 'nin-ghosts', from: 'cover.jpg', artist: 'Nine Inch Nails', album: 'Ghosts I–IV', genre: 'Ambient', moods: ['night', 'focus'], instrumental: true, tracks: [1, 2, 4] },
-  { item: 'pandacd-87-listen', cover: 'tryad-listen', from: '[cover] Tryad - Listen.jpg', artist: 'Tryad', album: 'Listen', genre: 'Trip-hop', moods: ['heart', 'night'], tracks: [1, 3, 4, 6, 7], names: { 1: 'Struttin’' } },
+  { item: 'pandacd-87-listen', cover: 'tryad-listen', from: '[cover] Tryad - Listen.jpg', artist: 'Tryad', album: 'Listen', genre: 'Trip-hop', moods: ['heart', 'night'], tracks: [1, 3, 4, 6, 7], names: { 1: 'Struttin’' }, words: { 1: true, 4: true, 6: true } }, // singing heard by a speech program; 3 and 7 not confirmed
   { item: 'SCL160', cover: 'tigerberry-cold-wave', from: 'Cover_01_Front.png', artist: 'Tigerberry', album: 'Cold Wave', genre: 'Synth-pop', moods: ['drive', 'energy', 'nostalgia'], tracks: [1, 2, 3, 4] },
   { item: 'Vkrsnl038MirandaShvangiradzeTalkToMeEp', cover: 'miranda-shvangiradze-talk-to-me', from: 'Talk-To-Me-front-cover.jpg', artist: 'Miranda Shvangiradze', album: 'Talk to Me', genre: 'Downtempo', moods: ['night', 'heart', 'focus'], tracks: [1, 2, 3, 4], names: { 1: 'Rainy Thoughts', 2: 'Talk to Me', 3: 'Ready for the Trip' } },
   { item: 'mthr013-NEPTVNE', cover: 'akiba-jonze-neptvne', from: 'cover.jpg', artist: 'Akiba Jonze', album: 'NEPTVNE', genre: 'R&B', moods: ['night', 'heart'], files: { 2: '02 - Sweet Escapism.mp3', 3: '03 - Song of the Deep.mp3', 11: '11 - Grooves of the Deep.mp3', 12: '12 - Endless Fantasy.mp3' } },
@@ -53,7 +53,7 @@ for (const a of albums) {
     if (!f || !secs(f.length)) { problems.push(`${a.item}: track ${n} not found`); continue; }
     let title = a.names?.[n] || (a.files ? f.name.replace(/^\d+ - |\.mp3$/g, '') : f.title.replace(/^\d+\. .*? - /, '')); if (a.capital) title = title[0].toUpperCase() + title.slice(1);
     title = title.replace(/'/g, '’').replace(/ (And|In) /g, m => m.toLowerCase());
-    out.push({ id: `open-${slug(a.artist)}-${slug(title)}`, title, artist: a.artist, trackNo: n, duration: Math.round(secs(f.length)), audio: file(a.item, f.name), video: null, sound: 'audio', ...base(a), moods: a.own?.[n] || a.moods, licence: rights, source: { name: 'Internet Archive', url: IA + 'details/' + a.item } });
+    out.push({ id: `open-${slug(a.artist)}-${slug(title)}`, title, artist: a.artist, trackNo: n, duration: Math.round(secs(f.length)), audio: file(a.item, f.name), video: null, sound: 'audio', ...base(a), instrumental: a.words && n in a.words ? !a.words[n] : a.instrumental ?? null, moods: a.own?.[n] || a.moods, licence: rights, source: { name: 'Internet Archive', url: IA + 'details/' + a.item } });
   }
 }
 for (const v of videos) {

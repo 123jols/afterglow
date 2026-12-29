@@ -18,7 +18,8 @@ for (const track of AG.openCatalog) {
   // What the measuring needs: the text line by line, with times where people gave them.
   const plain = !found.lines && rows.find(r => !r.instrumental && r.plainLyrics && AG.match.same({ title: r.trackName, artist: r.artistName }, track) && Math.abs(r.duration - track.duration) <= 2);
   fs.writeFileSync(path.join(work, track.id + '.in.json'), JSON.stringify({ id: track.id, audio: track.audio, duration: track.duration, lines: found.lines || (plain ? plain.plainLyrics.split(/\r?\n/).map(t => t.trim()).filter(Boolean).map(text => ({ text })) : []) }));
-  if (lines) out[track.id] = { timing: own ? 'measured' : 'people', credit: songWords.creditOf(track, own ? (own.source === 'people' ? 'Line times from LRCLIB, word times measured from the recording.' : 'Times measured from the recording.') : 'Line times from LRCLIB.'), lines };
+  const how = !own ? 'Line times from LRCLIB.' : words ? `Word times measured from the recording${own.people ? ', other line times from LRCLIB' : ''}.` : 'Line times measured from the recording.';
+  if (lines) out[track.id] = { timing: own ? 'measured' : 'people', credit: songWords.creditOf(track, how), lines };
   console.log(track.title.padEnd(20), lines ? `${lines.length} lines, ${words} with word times` : `none (${found.reason})`);
 }
 const body = Object.entries(out).map(([id, o]) => `    ${JSON.stringify(id)}: { timing: ${JSON.stringify(o.timing)}, credit: ${JSON.stringify(o.credit)}, lines: [\n${o.lines.map(l => '      ' + JSON.stringify(l)).join(',\n')}\n    ] }`).join(',\n');
