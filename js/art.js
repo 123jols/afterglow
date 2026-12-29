@@ -1,4 +1,4 @@
-// Drawn parts of Afterglow: icons, the clock's digits and the words for the five demo songs.
+// Drawn parts of Afterglow: icons and the clock's digits.
 window.AG = window.AG || {};
 (() => {
 const iconPaths={
@@ -35,12 +35,5 @@ const nums=[
 'M4 5H59L20 95',
 'M32 4C1 4 0 47 32 47C65 47 63 4 32 4ZM32 47C-4 47 -4 96 32 96C68 96 68 47 32 47Z',
 'M10 79C19 106 59 103 59 53V36C59 -7 6 -5 6 33C6 69 53 70 59 39'];
-const poems=[
-['We took the long way home','Past the last open diner','Windows down on the climb','The city turned to embers','I let the engine go quiet','You traced the roads in gold','We stayed until the lights went out','Then took the long way home'],
-['The water caught fire','A long gold line to the shore','I held my breath','And let the summer in','The tide took the rest'],
-['A blue hush on the lake','Even the pines stood still','I watched the moon rise twice','Once above the ridge','Once beneath my feet'],
-['One more stop before the dawn','A hum beneath the pink lights','An old map in the glovebox','No ink where we were going','So we drove'],
-['Rain drew rivers on the glass','A hundred little races','Every town a passing glow','I missed my stop again','Just to hear the rain']
-];
-AG.art = { iconPaths, nums, poems };
+AG.art = { iconPaths, nums };
 })();

@@ -1,6 +1,6 @@
 # Afterglow
 
-A browser music player with artist pages, full-screen music videos, timed lyrics and your own local library. It comes with five original instrumental demos and a music video for Midnight Drive.
+A music player for the browser: a home page made from what you play, search, playlists, mixes, music videos, live lyrics in six styles and a look you choose yourself. It opens with five original instrumental songs and 76 songs whose artists share them under Creative Commons licences.
 
 ## Run it
 
@@ -8,12 +8,11 @@ Open `index.html` in Chrome or Edge, or run `node server.cjs` and visit [the loc
 
 ## Add music
 
-Choose **Admin**, then drop songs, music videos, canvas loops, covers, artist photos and `.lrc` lyrics anywhere on the page. Afterglow reads the tags, matches each video with its song and works out the timing between them. **Edit track** changes everything by hand.
+In the library, choose **Add music** or drop files anywhere. Songs, videos, covers and `.lrc` lyrics stay in this browser on this device. Clearing site data removes them, so keep your originals.
 
-- **With the local server** files are kept in `media/` next to the app, which Git ignores. You can also list folders to scan. Files in those folders are read where they are and never changed.
-- **Without the server** files are kept in the current browser profile. Clearing site data removes them, so keep your originals.
+## Manage
 
-The Collection list in Admin shows which of the five starting songs still need a song or video file. No commercial recordings come with Afterglow.
+Run the local server and open `/manage`. It asks for the password in `.env` (`AFTERGLOW_ADMIN_PASSWORD`), or for the code shown in the server window if there is none. Files added there are kept in `media/`, which Git ignores. You can also list folders to scan; files in them are read where they are and never changed. The listener app has no link to this page, and the server refuses its pages, scripts and actions without a sign-in.
 
 ## Watch and listen
 
@@ -27,4 +26,4 @@ The Collection list in Admin shows which of the five starting songs still need a
 
 The Ariana Grande fan index includes song metadata and links to external services. No commercial music or videos are bundled. Catalog references include [the song index](https://en.wikipedia.org/wiki/List_of_songs_recorded_by_Ariana_Grande), [Apple Music](https://music.apple.com/us/artist/ariana-grande/412778295/full-albums) and [the artist's store](https://shop.arianagrande.com/).
 
-DM Sans is distributed under the [SIL Open Font License](OFL.txt).
+DM Sans, Newsreader, Archivo, Bodoni Moda and Instrument Serif are distributed under the [SIL Open Font License](OFL.txt).
