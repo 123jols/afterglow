@@ -224,7 +224,7 @@ function createProxy(options = {}) {
     const job = work(name, body).then(answer => {
       const d = answer.data, now = clock(), problem = !d.success && answer.status !== 404 || d.status === 'provider_unavailable' || d.provider && !['ok', 'lrclib'].includes(d.provider.status ?? d.provider) || Object.values(d.providers || {}).some(s => ['rate_limited', 'timeout', 'unreachable', 'error'].includes(s)); // a source was down: ask again soon
       if (answer.once || name === 'recommendations' && body.consent) return answer; if (problem && kept) { const o = older(); if (o) return o; }
-      const none = name === 'lyrics' ? d.status !== 'available' : answer.status === 404 || !d.success || d.results?.length === 0, stay = problem ? 60000 : d.reason === 'display_not_authorized' ? HOUR : none ? (route.none ?? 60) * 60000 : route.keep * HOUR;
+      const none = name === 'lyrics' ? d.status !== 'available' : answer.status === 404 || !d.success || d.results?.length === 0, stay = problem ? name === 'playable' ? 0 : 60000 : d.reason === 'display_not_authorized' ? HOUR : none ? (route.none ?? 60) * 60000 : route.keep * HOUR;
       if (stay && !(name === 'lyrics' && d.lines?.length)) { const good = !problem && !none; put(id, { answer, until: now + stay, old: now + stay + (good ? 7 * DAY : 0), good }); if (route.disk) saveSoon(); }
       return answer;
     }).catch(error => { const o = older(); if (o) return o; throw error; }).finally(() => running.delete(id));

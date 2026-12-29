@@ -39,8 +39,6 @@
   // ---------- The functions ----------
   const searchMusic = (query, { type = 'all', limit = 10, offset = 0, country = settings.country, ...how } = {}) => ask('search', { query: String(query ?? '').trim(), type, limit, offset, country }, how);
   const getSongDetails = (track, { include = ['album', 'artist', 'related'], country = settings.country, ...how } = {}) => ask('song', drop({ ...facts(track), recordingId: mbid(track.recordingId) || mbid(track.source === 'musicbrainz' ? track.id : ''), albumId: mbid(track.albumId), isrc: track.isrc, country, include }), how);
-  // Official videos and what YouTube says about each. js/video.js decides which may be tried.
-  const getMusicVideos = (track, { country = settings.country, limit, ...how } = {}) => ask('video', drop({ ...facts(track), country, limit }), how);
   const getCharts = ({ country = settings.country, ...how } = {}) => ask('charts', { country }, how); // the most played songs of a country, in order
   // Recordings with an open licence that may be played here: { query } or { title, artist }.
   const findPlayable = (what, how = {}) => ask('playable', drop(typeof what === 'string' ? { query: what } : { query: what.query, title: what.title, artist: what.artist }), how);
@@ -95,6 +93,6 @@
   const toLines = lyrics => (lyrics?.lines || []).map(l => ({ time: l.startMs / 1000, text: l.text, ...(l.endMs != null && !l.endEstimated && { end: l.endMs / 1000 }), ...(l.words?.length && { words: l.words.map(w => ({ time: w.startMs / 1000, text: w.text })) }) }));
   const use = changes => Object.assign(settings, changes);
 
-  AG.discover = { searchMusic, getSongDetails, getMusicVideos, getCharts, findPlayable, getSynchronizedLyrics, getArtistDetails, getAlbumDetails, getRecommendations, checkBackendHealth, createSearch, searchLibrary, toLines, use, DiscoverError };
+  AG.discover = { searchMusic, getSongDetails, getCharts, findPlayable, getSynchronizedLyrics, getArtistDetails, getAlbumDetails, getRecommendations, checkBackendHealth, createSearch, searchLibrary, toLines, use, DiscoverError };
   if (typeof module !== 'undefined') module.exports = AG.discover;
 })(typeof window !== 'undefined' ? window : globalThis);

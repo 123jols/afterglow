@@ -123,3 +123,9 @@ It writes only `assets/data/music.js` and `assets/os/music/<safe-id>.<ext>`, thr
 | personal | .05 | favorites, follows and genres of this device; never sent anywhere |
 
 A signal nobody can know is left out and the rest counts for more. No listener or play counts are shown, because no source gives them. YouTube's results are asked only when somebody opens the videos, and keep YouTube's order.
+
+## Audio only (December 2026)
+Afterglow plays sound. There is no YouTube and no music video in the listening pages; `js/video.js` and the `video` question are gone. Notes above about video modes describe what is left in `js/player.js` until its rebuild is finished.
+- `js/providers.js` (`AG.providers`): where a song may be played from; see `docs/PROVIDERS.md`. Extra stores: `cloud` (the listener's own server or link) and `audius` (off until switched on; its tracks are not kept between visits). File keys `dir:` (a connected folder) and `web:` (an address). `AG.library.disk`, `addLink` and `touch` serve them.
+- `js/song-words.js` (`AG.songWords`): the words of a song, or the reason why there are none. `js/open-lyrics.js` is made by `scripts/build-open-lyrics.mjs`.
+- `search` asks Apple's public search first and n8n only when that fails. Limits: `N8N_MAX_PER_MINUTE`, `N8N_MAX_PER_DAY`.

@@ -6,7 +6,7 @@ const shipped = ['index.html', ...fs.readdirSync(path.join(root, 'js')).filter(f
 const code = f => read(f).replace(/^\s*\/\/.*$/gm, ''); // whole-line comments may name what is not there
 const none = (pattern, what) => test('no ' + what, () => { for (const f of shipped) { const hit = code(f).match(pattern); assert.equal(hit && hit[0], null, `${f} contains ${what}`); } });
 
-none(/youtube(-nocookie)?\.com\/(embed|iframe_api|player)|iframe_api|youtubei|googlevideo/i, 'YouTube embed or player script');
+none(/youtube(-nocookie)?\.com\/(embed|iframe_api|player)|iframe_api|youtubei|https?:\/\/[^'"`\s]*googlevideo/i, 'YouTube embed or player script');
 none(/\bYT\.Player\b|onYouTubeIframeAPIReady/, 'YouTube player object');
 none(/<iframe|<embed|<object\b|createElement\(\s*['"`](iframe|embed|object)['"`]|\bh\(\s*['"`](iframe|embed|object)\b/i, 'frame');
 

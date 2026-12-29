@@ -1,13 +1,16 @@
 # What Afterglow may play
 
-Finding music and playing music are separate. Search can know any song. Afterglow plays only two kinds, always in its own player:
+Finding music and playing music are separate. Search can know any song. Afterglow plays only these kinds, always in its own player:
 
 1. Files in your library.
 2. Recordings that their artist or label published under a Creative Commons licence.
+3. Recordings from a source the listener connected, such as a music server or Audius. [PROVIDERS.md](PROVIDERS.md) lists every source, its terms and its limits.
 
-Everything else shows as not available, with playable songs next to it. No sound is taken from streaming services.
+Everything else shows as not available, with playable songs next to it. No sound is taken from services that do not allow it.
 
 ## How it is decided
+
+`AG.providers.resolve(song)` asks all sources in order. For the first two kinds it uses the following.
 
 `AG.open.resolve({ title, artist }, tracks)` gives `{ playable, playbackType, track }`. `playbackType` is `library` for your own file, which always wins, `authorized` for the open catalogue, or `null`.
 
@@ -37,9 +40,9 @@ Covers are kept in `assets/open-*.webp`, at most 800 px and some cropped to a sq
 
 **Not used**
 
-- **Jamendo.** Its [API terms](https://devportal.jamendo.com/api_terms_of_use) ask for a registered client id and do not allow an app that replicates the overall experience of Jamendo.
+- **Jamendo.** Not part of this catalogue. It can be switched on as its own source. Its [API terms](https://devportal.jamendo.com/api_terms_of_use) ask for a registered client id and do not allow an app that replicates the overall experience of Jamendo.
 - **Openverse.** It allows 10 anonymous searches a day, and most of its music comes from Jamendo.
-- **Audius.** Of 30 songs looked at, none had an open licence.
+- **Audius.** Not part of this catalogue, because of 30 songs looked at, none had a Creative Commons licence. Its own licence does allow music players to stream, so it is a separate source.
 - **Music videos from Vimeo on Commons.** The licence there was often set by the film maker, who may not own the song.
 
 ## Licences

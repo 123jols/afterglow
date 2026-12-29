@@ -128,7 +128,7 @@
   };
   // ---------- Folders of this computer, read where they are ----------
   // Needs the File System Access API (Chromium). Only the permission to look is remembered, music is never copied. Kept as [{ id, name, handle, seen: { path: stamp }, gone: [path] }].
-  const SKIP = /^([.$~]|system volume information$|node_modules$|appdata$|windows$|program files|programdata$)/i, REST = 600000;
+  const SKIP = /^([.$~]|system volume information$|node_modules$|appdata$|windows$|program files|programdata$)/i;
   const disk = {
     list: [], open: new Set(), asking: new Map(), busy: new Set(), eyes: new Map(), checked: 0,
     get supported() { return typeof window.showDirectoryPicker === 'function' && home === browser; },
@@ -160,7 +160,7 @@
       if (!folder || this.busy.has(folder.id) || !this.list.includes(folder) || !await this.allowed(folder, false)) return null;
       this.busy.add(folder.id); tell('folders');
       try { return await importing(() => this.look(folder)); } catch (error) { console.error('A connected folder could not be read: ' + (error.name || 'error')); return null; } // an unplugged drive keeps its songs in the list
-      finally { this.busy.delete(folder.id); tell('folders'); }
+      finally { this.busy.delete(folder.id); delete folder.total; delete folder.done; tell('folders'); }
     },
     async look(folder) {
       const found = new Map(), front = `dir:${folder.id}/`, seen = folder.seen || {}, next = {}, lost = [], fresh = [], stamp = f => f.size + '/' + f.lastModified, report = { added: 0, updated: 0, removed: 0 }; await this.walk(folder.handle, found);
@@ -179,10 +179,12 @@
       for (const { t, k } of lost) { if (MEDIA.some(m => m !== k && t[m])) await write(t, { rights: t.rights }, { [k]: null }, {}); else await erase(t); report.removed++; }
       // Folder by folder, so a cover or lyrics file finds the songs next to it.
       const dirOf = path => path.slice(0, path.lastIndexOf('/') + 1); fresh.sort((a, b) => dirOf(a[0]).localeCompare(dirOf(b[0])) || a[0].localeCompare(b[0]));
+      folder.total = fresh.length; folder.done = 0;
       while (fresh.length && this.list.includes(folder)) {
         let n = Math.min(40, fresh.length); while (n < fresh.length && dirOf(fresh[n][0]) === dirOf(fresh[n - 1][0])) n++;
         const part = fresh.splice(0, n), out = await bring(part.map(p => p[1]), { refs: new Map(part.map(([path, file]) => [file, front + path])) }), failed = new Set(out.skipped.filter(e => /could not/.test(e.reason)).map(e => e.file));
         report.added += out.added.length; for (const [path, file] of part) if (!failed.has(file)) next[path] = stamp(file);
+        folder.done += n; tell('folders');
       }
       if (!this.list.includes(folder)) return report;
       folder.seen = next; folder.at = Date.now(); await this.keep(); if (report.updated || report.removed) changed(); return report;
@@ -210,7 +212,7 @@
     // A song the listener removed stays away, although its file is still there.
     async leave(track) { let any = false; for (const k of MEDIA) { const f = this.folderOf(track[k]); if (f) { (f.gone ||= []).push(track[k].slice(track[k].indexOf('/') + 1)); any = true; } } if (any) await this.keep(); }
   };
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && disk.list.length && Date.now() - disk.checked > REST) disk.wake().catch(() => {}); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && disk.list.length && Date.now() - disk.checked > (disk.list.every(f => disk.eyes.has(f.id)) ? 600000 : 30000)) disk.wake().catch(() => {}); });
 
   const stores = { browser, server };
   let home = browser;
@@ -277,7 +279,7 @@
     // Folders of this computer the listener connected, in the browser store: see `disk`. The event `folders` tells about them.
     disk: {
       get supported() { return disk.supported; }, add: () => disk.add(), remove: id => disk.drop(id),
-      list: () => disk.list.map(f => ({ id: f.id, name: f.name, allowed: disk.open.has(f.id), busy: disk.busy.has(f.id), checked: f.at || null, songs: lib.tracks.filter(t => MEDIA.some(k => t[k]?.startsWith?.(`dir:${f.id}/`))).length })),
+      list: () => disk.list.map(f => ({ id: f.id, name: f.name, allowed: disk.open.has(f.id), busy: disk.busy.has(f.id), done: f.done || 0, total: f.total || 0, checked: f.at || null, songs: lib.tracks.filter(t => MEDIA.some(k => t[k]?.startsWith?.(`dir:${f.id}/`))).length })),
       // Call after a press: the browser asks the listener.
       async allow(id) { let all = true; for (const f of disk.list) if (!id || f.id === id) all = await disk.allowed(f, true) && all; return all; },
       async look() { const out = { added: 0, updated: 0, removed: 0 }; for (const f of [...disk.list]) { const r = await disk.index(f); for (const k in out) out[k] += r?.[k] || 0; } return out; },
