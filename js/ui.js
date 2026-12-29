@@ -110,7 +110,7 @@
     if (!track || !['demo', 'browser', 'server', 'open'].includes(track.store)) return null;
     const id = track.id + (track.audio || track.video); if (peaks.has(id)) return peaks.get(id);
     const job = (async () => {
-      const kept = read('wave' + track.id, null); if (kept?.length === 110) return kept;
+      if (track.store === 'audius') return null; /* its terms allow streaming, not keeping */ const kept = read('wave' + track.id, null); if (kept?.length === 110) return kept;
       const url = await AG.library.url(track, track.audio ? 'audio' : 'video'); if (!url || location.protocol === 'file:') return null;
       const data = await (await fetch(url)).arrayBuffer(), sound = await new OfflineAudioContext(1, 1, 22050).decodeAudioData(data), wave = sound.getChannelData(0), size = Math.floor(wave.length / 110), out = [];
       for (let i = 0; i < 110; i++) { let sum = 0; for (let j = i * size; j < (i + 1) * size; j += 8) sum += wave[j] * wave[j]; out.push(Math.sqrt(sum / (size / 8))); }
