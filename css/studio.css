@@ -1,15 +1,12 @@
-/* The Admin page. Everything is under .studio so it cannot touch the player. */
+/* The Manage page. Page basics are in manage.css. */
 .studio{--st-text:#fff9f5;--st-muted:#c9bac3;--st-accent:#ffb599;--st-soft:#ffd1bf;--st-ink:#331419;--st-line:#fff2;--st-fill:#ffffff0a;
-  color:var(--st-text);font:16px/1.4 DM,sans-serif;width:min(1000px,100% - 40px);margin:0 auto;padding:clamp(24px,5vh,54px) 0 calc(96px + var(--studio-dock,0px));color-scheme:dark}
+  color:var(--st-text);font:16px/1.4 DM,sans-serif;width:min(1000px,100% - 40px);margin:0 auto;padding:clamp(24px,5vh,54px) 0 96px;color-scheme:dark}
 .studio{padding-top:0}
-/* In the app the player bar rests over the bottom edge. Sticky parts are measured from inside the 104px that #pages leaves for it. */
-#pages .studio{--studio-dock:calc(80px + env(safe-area-inset-bottom));--st-stick:calc(var(--studio-dock) - 104px);padding-bottom:20px}
-@media(max-width:760px){#pages .studio{--studio-dock:calc(68px + env(safe-area-inset-bottom))}}
 .st-top{display:flex;align-items:center;gap:14px;height:88px;margin-bottom:clamp(24px,4vh,44px);border-bottom:1px solid var(--st-line)}
 .st-brand{display:flex;align-items:center;gap:8px;min-height:44px;color:inherit;font-size:22px;font-weight:700;letter-spacing:-.8px;text-decoration:none}
 .st-brand img{width:34px}
 .st-badge{padding:4px 11px;border-radius:14px;background:#ffb59917;color:var(--st-accent);font-size:13px}
-.st-top .st-btn{margin-left:auto}
+.st-badge{margin-right:auto}
 .studio *{box-sizing:border-box}
 .studio [hidden]{display:none!important}
 .studio :is(h1,h2,p,ul,dl,dd,figure){margin:0;padding:0}
@@ -17,7 +14,7 @@
 .studio :is(button,input,select,textarea){font:inherit;color:inherit;letter-spacing:inherit}
 .studio svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
 .studio svg.i-play{fill:currentColor}
-.studio :is(button,input,select,textarea,a){scroll-margin-block:20px calc(var(--studio-dock,0px) + 96px)}
+.studio :is(button,input,select,textarea,a){scroll-margin-block:20px 96px}
 .studio :focus-visible{outline:2px solid var(--st-soft);outline-offset:2px}
 .studio :is(h1,h2):focus{outline:0}
 .st-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -68,7 +65,7 @@
 .st-drop{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:20px 22px;border:1px dashed #ffffff3d;border-radius:20px;background:var(--st-fill)}
 .st-drop strong{font-size:16px;letter-spacing:-.015em}
 .st-drop .st-hint{margin-top:3px}
-.st-veil{position:fixed;inset:14px;z-index:60;display:grid;place-content:center;border:2px dashed var(--st-accent);border-radius:26px;background:#130f14e0;font-size:22px;font-weight:700;letter-spacing:-.025em;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .15s}
+.st-veil{position:fixed;inset:14px;z-index:60;display:grid;place-content:center;border:2px dashed var(--st-accent);border-radius:26px;background:#09090be0;font-size:22px;font-weight:700;letter-spacing:-.025em;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .15s}
 .is-dropping .st-veil{opacity:1;visibility:visible}
 
 /* Import results */
@@ -84,7 +81,7 @@
 .st-assign{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
 .studio select{appearance:none;min-width:0;height:40px;padding:0 36px 0 14px;border:1px solid var(--st-line);border-radius:13px;background:#ffffff0d url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c9bac3' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E") right 10px center/18px no-repeat;font-size:14px;text-overflow:ellipsis}
 .studio select:first-child{flex:0 1 300px}
-.studio option{background:#241b24;color:var(--st-text)}
+.studio option{background:#1c1c1f;color:var(--st-text)}
 
 /* Collection */
 .st-songs>li{display:grid;grid-template-columns:48px minmax(0,1fr) 196px 196px 40px;align-items:center;gap:14px;padding:11px 0;border-top:1px solid var(--st-line)}
@@ -125,7 +122,7 @@
 .studio input[type=checkbox]:checked{border-color:var(--st-accent);background:var(--st-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23331419' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.500l4.500 4.500L19 7.500'/%3E%3C/svg%3E") center/16px no-repeat}
 .st-empty{padding:22px 0;color:var(--st-muted);font-size:15px}
 .st-demos{margin-top:10px;color:var(--st-muted)}
-.st-bar{position:sticky;bottom:calc(16px + var(--st-stick,0px));z-index:5;display:flex;align-items:center;gap:6px;width:fit-content;max-width:100%;margin:16px auto 0;padding:7px 7px 7px 20px;border:1px solid var(--st-line);border-radius:30px;background:#2a2029f2;backdrop-filter:blur(18px);box-shadow:0 14px 40px #0006}
+.st-bar{position:sticky;bottom:16px;z-index:5;display:flex;align-items:center;gap:6px;width:fit-content;max-width:100%;margin:16px auto 0;padding:7px 7px 7px 20px;border:1px solid var(--st-line);border-radius:30px;background:#1c1c1ff2;backdrop-filter:blur(18px);box-shadow:0 14px 40px #0006}
 .st-bar>span{margin-right:8px;font-size:14px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
 
 /* Folders */
@@ -190,13 +187,13 @@
 .st-facts div{display:flex;gap:14px;padding:4px 0}
 .st-facts dt{width:100px;flex:none;color:var(--st-muted)}
 .st-facts dd{font-variant-numeric:tabular-nums}
-.st-save{position:sticky;bottom:var(--st-stick,0px);z-index:4;display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px;padding:14px 0;background:#130f14;border-top:1px solid var(--st-line)}
+.st-save{position:sticky;bottom:0;z-index:4;display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px;padding:14px 0;background:#09090b;border-top:1px solid var(--st-line)}
 .st-save progress{position:absolute;top:-1px;left:0}
 .st-save .st-hint{order:1;flex:1;min-width:0}
 .studio .st-save .st-btn{min-height:48px;font-size:15px;padding:0 24px}
 
 /* Preview */
-.st-preview{position:relative;aspect-ratio:3/4;overflow:hidden;border-radius:26px;background:color-mix(in srgb,var(--c3,#1c1420) 70%,#130f14);box-shadow:0 22px 60px color-mix(in srgb,var(--c1,#000) 22%,transparent)}
+.st-preview{position:relative;aspect-ratio:3/4;overflow:hidden;border-radius:26px;background:color-mix(in srgb,var(--c3,#1c1c1f) 70%,#09090b);box-shadow:0 22px 60px color-mix(in srgb,var(--c1,#000) 22%,transparent)}
 .st-preview>:is(img,video,.st-blank){position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .st-preview>img[src='assets/0.webp']{object-position:76% center}
 .st-blank{display:grid;place-content:center;color:#ffffff40}
@@ -228,18 +225,18 @@
 .studio input[type=range]:disabled{opacity:.5;cursor:default}
 
 /* Dialogs and the status line */
-.studio .st-dialog{width:min(440px,100vw - 32px);max-height:calc(100dvh - 32px - var(--studio-dock,0px));inset:0 0 var(--studio-dock,0px);margin:auto;padding:26px;overflow:auto;border:1px solid var(--st-line);border-radius:26px;background:#241b24;color:var(--st-text);box-shadow:0 30px 90px #000a}
+.studio .st-dialog{width:min(440px,100vw - 32px);max-height:calc(100dvh - 32px);inset:0;margin:auto;padding:26px;overflow:auto;border:1px solid var(--st-line);border-radius:26px;background:#1c1c1f;color:var(--st-text);box-shadow:0 30px 90px #000a}
 .st-dialog::backdrop{background:#0b080ccc}
 .st-dialog p{margin-top:10px!important;font-size:15px;line-height:1.5;color:var(--st-muted)}
 .st-dialog h2{overflow-wrap:anywhere}
 .st-dialog>.st-actions{margin-top:22px;justify-content:flex-end}
 .studio .st-dialog.is-preview{width:min(380px,100vw - 32px);padding:18px}
 .st-dialog-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;padding-left:6px}
-.is-preview .st-preview{max-height:calc(100dvh - 250px - var(--studio-dock,0px));width:100%}
+.is-preview .st-preview{max-height:calc(100dvh - 250px);width:100%}
 .is-preview .st-lyric{color:var(--st-text);margin-top:0!important;font-size:21px;line-height:1.25}
 .is-preview>.st-actions{margin-top:10px}
-.st-toast{position:fixed;left:50%;bottom:calc(22px + var(--studio-dock,0px));z-index:50;display:flex;gap:16px;align-items:center;width:max-content;max-width:calc(100vw - 32px);padding:13px 20px;border:1px solid var(--st-line);border-radius:26px;background:#2e232df7;box-shadow:0 14px 40px #0007;font-size:14px;line-height:1.4;opacity:0;transform:translate(-50%,8px);pointer-events:none;transition:opacity .2s,transform .2s}
-.studio.is-editing .st-toast{bottom:calc(92px + var(--studio-dock,0px))}
+.st-toast{position:fixed;left:50%;bottom:22px;z-index:50;display:flex;gap:16px;align-items:center;width:max-content;max-width:calc(100vw - 32px);padding:13px 20px;border:1px solid var(--st-line);border-radius:26px;background:#1c1c1ff7;box-shadow:0 14px 40px #0007;font-size:14px;line-height:1.4;opacity:0;transform:translate(-50%,8px);pointer-events:none;transition:opacity .2s,transform .2s}
+.studio.is-editing .st-toast{bottom:92px}
 .studio .st-toast.is-quiet{clip-path:inset(50%)}
 .st-toast.is-on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 .st-toast span{overflow-wrap:anywhere}
@@ -309,7 +306,7 @@
   .st-form>aside{position:static}
   .st-form .st-preview{aspect-ratio:4/3}
   /* While it plays, the preview stays in sight above the save bar, so the timing and lyrics can be set against it. */
-  .st-form>aside.is-playing{position:sticky;bottom:calc(77px + var(--st-stick,0px));z-index:3;background:#130f14}
+  .st-form>aside.is-playing{position:sticky;bottom:77px;z-index:3;background:#09090b}
   .is-playing .st-preview{aspect-ratio:16/9;max-height:34dvh;width:100%;box-shadow:none}
   .is-playing .st-lyric{font-size:18px}
   .st-save{margin-top:0}

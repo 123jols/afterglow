@@ -1,6 +1,7 @@
 // The local Afterglow server: the app, your media folder, and folders you choose to watch. Only this computer can reach it.
-const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), { pipeline } = require('node:stream/promises'), { randomUUID } = require('node:crypto'), { spawn } = require('node:child_process');
-const catalog = require('./js/catalog.js'), match = require('./js/match.js'), tags = require('./js/tags.js'), publish = require('./js/publish.js');
+// Anyone at this computer can listen. Everything that changes the library or shows private facts needs a sign-in at /manage.
+const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), { pipeline } = require('node:stream/promises'), { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } = require('node:crypto'), { spawn } = require('node:child_process');
+const catalog = require('./js/catalog.js'), match = require('./js/match.js'), tags = require('./js/tags.js'), publish = require('./js/publish.js'), discover = require('./afterglow-proxy.cjs');
 const fsp = fs.promises;
 
 const port = Number(process.env.AFTERGLOW_PORT || 3000), url = 'http://127.0.0.1:' + port;
@@ -8,7 +9,7 @@ const port = Number(process.env.AFTERGLOW_PORT || 3000), url = 'http://127.0.0.1
 const full = p => { try { return fs.realpathSync.native(p); } catch { const up = path.dirname(p); return up === p ? p : path.join(full(up), path.basename(p)); } };
 const media = full(path.resolve(process.env.AFTERGLOW_MEDIA || path.join(__dirname, 'media'))), maxUpload = Number(process.env.AFTERGLOW_MAX_MB || 4096) * 1048576;
 const trash = path.join(media, '.trash'), incoming = path.join(media, '.uploads'), libraryFile = path.join(media, 'library.json');
-const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', ttf: 'font/ttf', woff2: 'font/woff2',
+const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webmanifest: 'application/manifest+json', ttf: 'font/ttf', woff2: 'font/woff2',
   webp: 'image/webp', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', mp3: 'audio/mpeg', wav: 'audio/wav', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', opus: 'audio/ogg', mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' };
 const PARTS = ['audio', 'video', 'canvas', 'art', 'profile'], FAMILY = { audio: ['audio', 'video'], video: ['video'], canvas: ['video'], art: ['image'], profile: ['image'] };
 
@@ -17,6 +18,7 @@ class Problem extends Error { constructor(status, message) { super(message); thi
 // ---------- Library file ----------
 // { tracks: [{ …facts, parts: { audio: { path, own, name, size, mtime, hash } } }], folders: [{ path, all }], ignored: [path], seen: { path: [size, mtime, hash] } }
 let library = { version: 1, tracks: [], folders: [], ignored: [], seen: {} };
+let version = Date.now(); // goes up with every change, so an open page knows when to ask again
 function load() {
   for (const dir of [media, trash, incoming]) fs.mkdirSync(dir, { recursive: true });
   for (const name of fs.readdirSync(incoming)) fs.rmSync(path.join(incoming, name), { force: true, recursive: true });
@@ -32,7 +34,7 @@ function load() {
 async function store() {
   const temp = libraryFile + '.new', file = await fsp.open(temp, 'w');
   try { await file.writeFile(JSON.stringify(library, null, 1)); await file.sync(); } finally { await file.close(); }
-  await retry(() => fsp.rename(temp, libraryFile));
+  await retry(() => fsp.rename(temp, libraryFile)); version++;
 }
 // Windows can hold a file for a moment, for example during a virus check.
 async function retry(work) { for (let i = 0; ; i++) try { return await work(); } catch (error) { if (i > 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error; await new Promise(next => setTimeout(next, 40 << i)); } }
@@ -66,6 +68,9 @@ function show(track) {
   return out;
 }
 const showAll = () => library.tracks.map(show).filter((t, i) => t.audio || t.video || !(library.tracks[i].parts.audio || library.tracks[i].parts.video));
+// What a listener needs to play a song. A list of what is let through, so a new private field stays private.
+const OPEN = ['id', 'store', 'title', 'artist', 'album', 'year', 'trackNo', 'duration', 'added', 'lines', 'lyrics', 'colors', 'sound', 'videoOffset', 'aligned', 'scene', 'tint', 'instrumental', ...PARTS];
+const forListener = () => showAll().filter(t => !t.hidden).map(t => Object.fromEntries(OPEN.filter(k => t[k] !== undefined).map(k => [k, t[k]])));
 
 async function freePath(folder, name, ext) {
   const dir = path.join(media, ...folder);
@@ -188,7 +193,7 @@ async function setFolders(list) {
   // A folder that is added again starts fresh: songs removed from it earlier can come back.
   const fresh = folders.filter(f => !library.folders.some(o => fold(o.path) === fold(f.path)));
   library.ignored = library.ignored.filter(p => !fresh.some(f => inside(real(f.path) || f.path, p)));
-  library.folders = folders; await store();
+  library.folders = folders; await store(); watchFolders(); if (fresh.length) lookSoon();
   return folders;
 }
 
@@ -274,6 +279,35 @@ async function take({ report, ready, seen }) {
   return { scanned: report.scanned, matched: report.matched + results.filter(r => r.track).length, added: changes.filter(c => c.isNew).length, updated: changes.filter(c => !c.isNew).length, duplicates: count('duplicate'), errors: report.errors.length, problems: report.errors.slice(0, 50) };
 }
 
+// Watched folders are read again by themselves: once at the start, and a few seconds after something in them changed. Only new files are opened.
+const eyes = new Map(), QUIET = Number(process.env.AFTERGLOW_QUIET_MS) || 4000; let soon = 0, again = 0;
+const lookSoon = (wait = QUIET) => { clearTimeout(soon); soon = setTimeout(() => { if (!library.folders.length) return; if (scanning) { lookSoon(); return; } scan().catch(error => console.error('Looking through the folders failed: ' + error.message)); }, wait); soon.unref(); };
+function watchFolders() {
+  const wanted = new Map(library.folders.map(f => [fold(f.path), f.path])), away = []; for (const [id, eye] of eyes) if (!wanted.has(id)) { eye.close(); eyes.delete(id); }
+  for (const [id, dir] of wanted) if (!eyes.has(id)) try {
+    const eye = fs.watch(dir, { recursive: true, persistent: false }, (_, name) => {
+      if (name) { const file = path.join(dir, String(name)), base = path.basename(file); if (inside(media, file) || SKIP.test(base) || (path.extname(base) && !match.familyOf(base))) return; } // not music, or our own media folder
+      lookSoon();
+    });
+    eye.on('error', () => { eye.close(); eyes.delete(id); }); eyes.set(id, eye);
+  } catch { away.push(dir); } // a drive that is not plugged in, or a system that cannot watch
+  clearInterval(again); again = library.folders.length ? setInterval(() => { const before = eyes.size; if (eyes.size < library.folders.length) { watchFolders(); if (eyes.size > before) lookSoon(); } }, 600000) : 0; again && again.unref(); // drives come back
+}
+
+// ---------- Optional music services ----------
+// Off until the owner puts a key of their own into .env. docs/PROVIDERS.md says what each costs and allows.
+const setting = name => String(process.env[name] ?? discover.readEnv()[name] ?? '').trim();
+const services = () => ({ apple: /^[\w-]+\.[\w-]+\.[\w-]+$/.test(setting('APPLE_MUSIC_TOKEN')), jamendo: /^[a-z0-9]{6,40}$/i.test(setting('JAMENDO_CLIENT_ID')) });
+// The key stays here. The page gets facts and the address of the recording at Jamendo.
+async function jamendo(ask) {
+  if (!services().jamendo) throw new Problem(404, 'Jamendo is not set up.');
+  const artist = String(ask.get('artist') || '').trim().slice(0, 200), title = String(ask.get('title') || '').trim().slice(0, 200), words = String(ask.get('query') || '').trim().slice(0, 200); if (!artist && !words) throw new Problem(400, 'Nothing to look for.');
+  const query = new URLSearchParams({ client_id: setting('JAMENDO_CLIENT_ID'), format: 'json', limit: '50', include: 'licenses musicinfo', audioformat: 'mp32', ...(artist ? { artist_name: artist, ...(title && { namesearch: title }) } : { search: words }) });
+  let data; try { const res = await fetch('https://api.jamendo.com/v3.0/tracks/?' + query, { signal: AbortSignal.timeout(8000), redirect: 'error' }); data = await res.json(); } catch { throw new Problem(502, 'Jamendo cannot be reached right now.'); }
+  if (data?.headers?.status !== 'success') throw new Problem(502, 'Jamendo did not answer.');
+  return { results: (data.results || []).map(t => ({ id: String(t.id), title: t.name, artist: t.artist_name, album: t.album_name || null, duration: Number(t.duration) || null, art: t.image || t.album_image || null, audio: t.audio || null, licence: t.license_ccurl || null, page: t.shareurl || null, vocal: t.musicinfo?.vocalinstrumental || null })) };
+}
+
 // ---------- Publishing to Joelito OS ----------
 // Writes only assets/data/music.js and the files it names in assets/os/music/ of the portfolio folder the owner chose. Never runs git.
 const inTree = (root, ...parts) => { const place = real(path.join(root, ...parts)); return place && inside(root, place) ? place : null; };
@@ -345,6 +379,28 @@ async function publishNow(body) {
   return { ...readPortfolio(at), written: [publish.MANIFEST, ...jobs.map(j => publish.MUSIC + j.name)], removed: gone.map(n => publish.MUSIC + n), backup: kept };
 }
 
+// ---------- Sign-in ----------
+// One password, sessions in memory: closing the window signs everyone out.
+const HOURS = 12, cookieName = 'afterglow_manage_' + port, sessions = new Map(), wrong = { tries: 0, until: 0 };
+const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', chosen = String(process.env.AFTERGLOW_ADMIN_PASSWORD ?? discover.readEnv().AFTERGLOW_ADMIN_PASSWORD ?? '').trim();
+const password = chosen || Array.from({ length: 12 }, (_, i) => (i && i % 4 === 0 ? '-' : '') + letters[randomInt(letters.length)]).join('');
+const digest = text => createHash('sha256').update(text).digest(), plainCode = text => chosen ? text : text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+const secret = digest(plainCode(password));
+const tokenOf = req => { for (const part of (req.headers.cookie || '').split(';')) { const at = part.indexOf('='); if (part.slice(0, at).trim() === cookieName) return part.slice(at + 1).trim(); } return ''; };
+function signedIn(req) { const token = tokenOf(req), until = sessions.get(token); if (until > Date.now()) return true; sessions.delete(token); return false; }
+const cookie = (token, seconds) => ({ 'Set-Cookie': `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${seconds}` });
+function signIn(given) {
+  const now = Date.now(); if (now < wrong.until) throw Object.assign(new Problem(429, 'Too many tries. Wait a minute, then try again.'), { headers: { 'Retry-After': String(Math.ceil((wrong.until - now) / 1000)) } });
+  if (typeof given !== 'string' || given.length > 1000 || !timingSafeEqual(digest(plainCode(given.trim())), secret)) {
+    if (++wrong.tries >= 5) { wrong.tries = 0; wrong.until = now + 60000; }
+    throw new Problem(401, chosen ? 'That password is not right.' : 'That code is not right.');
+  }
+  wrong.tries = 0; for (const [token, until] of sessions) if (until <= now) sessions.delete(token);
+  const token = randomBytes(32).toString('base64url'); sessions.set(token, now + HOURS * 3600e3); return token;
+}
+// Compared in small letters, because Windows opens JS/Studio.js too.
+const PRIVATE = new Set(['/manage.html', '/js/manage.js', '/js/studio.js', '/js/publish.js', '/css/manage.css', '/css/studio.css']);
+
 // ---------- HTTP ----------
 const base = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Cross-Origin-Resource-Policy': 'same-origin', 'Referrer-Policy': 'no-referrer' };
 function reply(res, status, body, headers = {}) {
@@ -381,16 +437,26 @@ async function answer(req, res, where) {
   const { pathname } = where, reading = req.method === 'GET' || req.method === 'HEAD', site = req.headers['sec-fetch-site'];
   // Another website open in the same browser must not read or change anything here.
   if (site && site !== 'same-origin' && !(reading && site === 'none')) throw new Problem(403, 'Not allowed from another site.');
-  if (req.headers.origin && req.headers.origin !== url) throw new Problem(403, 'Not allowed from another site.');
+  if (req.headers.origin && req.headers.origin !== url && !(req.headers.origin === `http://localhost:${port}` && req.headers.host === 'localhost:' + port)) throw new Problem(403, 'Not allowed from another site.');
   if (!reading && req.headers['x-afterglow'] !== '1') throw new Problem(403, 'Not allowed.');
-  const route = req.method.replace('HEAD', 'GET') + ' ' + pathname.slice(5), file = /^GET media\/([\w-]{1,80})\/(audio|video|canvas|art|profile)$/.exec(route), one = /^DELETE tracks\/([\w-]{1,80})$/.exec(route);
+  if (pathname.startsWith('/api/discover/')) return discover.handle(req, res, pathname.slice(14));
+  const route = req.method.replace('HEAD', 'GET') + ' ' + pathname.slice(5), owner = signedIn(req), file = /^GET media\/([\w-]{1,80})\/(audio|video|canvas|art|profile)$/.exec(route), one = /^DELETE tracks\/([\w-]{1,80})$/.exec(route);
+  if (route === 'GET session') return reply(res, 200, { signedIn: owner, kind: chosen ? 'password' : 'code' });
+  if (route === 'POST session') { const body = await readJson(req); return reply(res, 200, { signedIn: true }, cookie(signIn(body?.password), HOURS * 3600)); }
+  if (route === 'DELETE session') { sessions.delete(tokenOf(req)); return reply(res, 200, { signedIn: false }, cookie('', 0)); }
+  if (route === 'GET library' && !owner) return reply(res, 200, { app: 'afterglow', version, tracks: forListener() });
+  if (route === 'GET version') return reply(res, 200, { version });
+  if (route === 'GET services') return reply(res, 200, services());
+  if (route === 'GET services/jamendo') return reply(res, 200, await jamendo(where.searchParams));
+  if (route === 'GET services/apple') { if (!services().apple) throw new Problem(404, 'Apple Music is not set up.'); return reply(res, 200, { token: setting('APPLE_MUSIC_TOKEN') }); } // MusicKit needs the signed developer token in the page; the private key it was made with never comes here
+  if (!file && !owner) throw /^(tracks|uploads|scan|folders|publish)(\/|$)/.test(pathname.slice(5)) ? new Problem(401, 'You are signed out. Sign in on the Manage page in a new tab, then try again.') : new Problem(404, 'There is nothing here.');
   if (file) {
-    const found = reach(library.tracks.find(t => t.id === file[1])?.parts[file[2]]);
+    const found = reach(library.tracks.find(t => t.id === file[1] && (owner || !t.hidden))?.parts[file[2]]);
     if (!found || !match.familyOf(found.file)) throw new Problem(404, 'This file is not there now.');
     return sendFile(req, res, found.file, found.stat, { 'Content-Security-Policy': "default-src 'none'; sandbox" });
   }
   if (one) { await alone(() => removeTrack(one[1])); return reply(res, 200, { removed: one[1] }); }
-  if (route === 'GET library') return reply(res, 200, { app: 'afterglow', tracks: showAll() });
+  if (route === 'GET library') return reply(res, 200, { app: 'afterglow', version, tracks: showAll() });
   if (route === 'POST tracks') { const body = await readJson(req); return reply(res, 200, await alone(() => saveTrack(body))); }
   if (route === 'POST uploads') return reply(res, 200, await takeUpload(req, where.searchParams.get('name')));
   if (route === 'POST scan') { req.resume(); return reply(res, 200, await scan()); }
@@ -400,11 +466,11 @@ async function answer(req, res, where) {
   if (route === 'PUT publish/folder') { const body = await readJson(req); return reply(res, 200, await alone(() => choosePortfolio(body?.path))); }
   if (route === 'POST publish') { const body = await readJson(req); return reply(res, 200, await alone(() => publishNow(body))); }
   const picture = /^GET publish\/cover\/([a-z0-9-]+\.(?:webp|png|jpe?g))$/.exec(route);
-  if (picture && library.portfolio) { // covers of the public collection, for the Admin page
+  if (picture && library.portfolio) { // covers of the public collection, for the Manage page
     const now = readPortfolio(portfolioAt(library.portfolio)), found = publish.filesOf(now.manifest).includes(picture[1]) && inTree(now.folder, 'assets', 'os', 'music', picture[1]);
     if (isFile(found)) return sendFile(req, res, found, fs.statSync(found), { 'Content-Security-Policy': "default-src 'none'; sandbox" });
   }
-  throw new Problem(['library', 'tracks', 'uploads', 'scan', 'folders', 'publish', 'publish/folder'].includes(pathname.slice(5)) ? 405 : 404, 'There is nothing here.');
+  throw new Problem(['library', 'tracks', 'uploads', 'scan', 'folders', 'publish', 'publish/folder', 'session'].includes(pathname.slice(5)) ? 405 : 404, 'There is nothing here.');
 }
 
 const server = http.createServer((req, res) => {
@@ -412,30 +478,38 @@ const server = http.createServer((req, res) => {
   if (!['127.0.0.1:' + port, 'localhost:' + port].includes(host)) { reply(res, 403); return; }
   let where; try { where = new URL(req.url, url); } catch { reply(res, 400); return; }
   const { pathname } = where, api = pathname.startsWith('/api/');
-  if (!reading && (!api || host !== '127.0.0.1:' + port)) { reply(res, api ? 403 : 405, undefined, { Connection: 'close' }); return; }
-  if (host !== '127.0.0.1:' + port || pathname === '/admin' || pathname === '/player') {
-    reply(res, 302, undefined, { Location: url + '/' + (pathname === '/admin' ? '#admin' : pathname === '/player' ? '#player' : '') }); return;
+  // YouTube's player refuses label videos on a bare number address, so listeners may also use localhost. Managing music stays on 127.0.0.1.
+  const home = host === '127.0.0.1:' + port, asking = pathname.startsWith('/api/discover/'), managing = PRIVATE.has((pathname === '/manage' ? '/manage.html' : pathname).toLowerCase()) || pathname === '/api/session';
+  if (!reading && (!api || (!home && !asking))) { reply(res, api ? 403 : 405, undefined, { Connection: 'close' }); return; }
+  if ((!home && managing) || pathname === '/admin' || pathname === '/player') {
+    reply(res, 302, undefined, { Location: url + '/' + (['/admin', '/manage', '/manage.html'].includes(pathname) ? 'manage' : pathname === '/player' ? '#/playing' : '') }); return;
   }
   if (api) {
     answer(req, res, where).catch(error => {
       if (res.headersSent || res.destroyed) { res.destroy(); return; }
       if (!error.status) console.error(error.message);
       const status = error.status || (error.code === 'ENOSPC' ? 507 : 500);
-      reply(res, status, { error: error.status ? error.message : error.code === 'ENOSPC' ? 'This disk is full.' : 'Something went wrong. Your files are as they were.' }, reading ? {} : { Connection: 'close' });
+      reply(res, status, { error: error.status ? error.message : error.code === 'ENOSPC' ? 'This disk is full.' : 'Something went wrong. Your files are as they were.' }, { ...error.headers, ...(!reading && { Connection: 'close' }) });
       if (!reading) req.resume();
     });
     return;
   }
-  const name = pathname === '/' ? '/index.html' : pathname;
-  if (name !== '/index.html' && !/^\/(js\/[\w-]+\.js|css\/[\w-]+\.css|assets\/[\w-]+\.(webp|png|jpg|svg|ttf|woff2|mp3|mp4))$/.test(name)) { reply(res, 404); return; }
+  const name = pathname === '/' ? '/index.html' : pathname === '/manage' ? '/manage.html' : pathname, locked = PRIVATE.has(name.toLowerCase());
+  if (locked && !signedIn(req)) {
+    if (name !== '/manage.html') { reply(res, 401); return; }
+    const page = fs.readFileSync(path.join(__dirname, 'signin.html')); res.writeHead(401, { ...base, 'Content-Type': types.html, 'Cache-Control': 'no-store', 'Content-Length': page.length }); res.end(req.method === 'HEAD' ? '' : page); return;
+  }
+  if (!['/index.html', '/manage.html', '/manifest.webmanifest'].includes(name) && !/^\/(js\/[\w-]+\.js|css\/[\w-]+\.css|assets\/[\w-]+\.(webp|png|jpg|svg|ttf|woff2|mp3|mp4))$/.test(name)) { reply(res, 404); return; }
   const file = path.join(__dirname, name), stat = fs.statSync(file, { throwIfNoEntry: false });
   if (!stat?.isFile()) { reply(res, 404); return; }
-  sendFile(req, res, file, stat);
+  sendFile(req, res, file, stat, locked ? { 'Cache-Control': 'no-store' } : {});
 });
 server.requestTimeout = 0; // a film can take a while to arrive
 server.on('error', error => { console.error(error.code === 'EADDRINUSE' ? `Port ${port} is already in use. Open the HTML file directly or set AFTERGLOW_PORT to a different port.` : error.message); process.exitCode = 1; });
 load();
 server.listen(port, '127.0.0.1', () => {
-  console.log(`Afterglow is ready. Leave this window open.\nArtists  ${url}/\nPlayer   ${url}/player\nAdmin    ${url}/admin\nPress Ctrl+C to stop.`);
+  watchFolders(); lookSoon(Math.min(QUIET, 1500));
+  console.log(`Afterglow is ready. Leave this window open.\nListen   ${url}/\nManage   ${url}/manage\n${chosen ? 'Sign in to Manage with your own password.' : `Sign-in code for Manage: ${password}  (new each time you start Afterglow)`}\nPress Ctrl+C to stop.`);
+  if (chosen && chosen.length < 8) console.log('Your password in AFTERGLOW_ADMIN_PASSWORD is short. Use at least 8 characters.');
   if (process.platform === 'win32' && process.argv.includes('--open')) spawn('explorer.exe', [url], { detached: true, stdio: 'ignore' }).unref();
 });
